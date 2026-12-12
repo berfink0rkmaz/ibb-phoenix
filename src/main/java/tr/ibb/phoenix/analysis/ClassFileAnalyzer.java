@@ -1,0 +1,413 @@
+package tr.ibb.phoenix.analysis;
+
+import org.objectweb.asm.AnnotationVisitor;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.ConstantDynamic;
+import org.objectweb.asm.FieldVisitor;
+import org.objectweb.asm.Handle;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.RecordComponentVisitor;
+import org.objectweb.asm.signature.SignatureReader;
+import org.objectweb.asm.signature.SignatureVisitor;
+import org.objectweb.asm.Type;
+import org.springframework.stereotype.Component;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.SortedSet;
+import java.util.TreeSet;
+
+/**
+ * Reads one Java class file and extracts its version, annotations and referenced packages.
+ */
+@Component
+public class ClassFileAnalyzer {
+    /** Parses bytecode bytes without loading the class into the running JVM. */
+    public ClassFileInfo analyze(byte[] classBytes) {
+        InfoVisitor visitor = new InfoVisitor();
+        new ClassReader(classBytes).accept(visitor, 0);
+        return visitor.toInfo();
+    }
+
+    private static String javaVersion(int majorVersion) {
+        if (majorVersion >= 49) {
+            return "Java " + (majorVersion - 44);
+        }
+        if (majorVersion >= 45) {
+            return "Java 1." + (majorVersion - 44);
+        }
+        return "Unknown";
+    }
+
+    /** Collects bytecode facts and type references without loading the class. */
+    private static final class InfoVisitor extends ClassVisitor {
+        private final SortedSet<String> annotations = new TreeSet<>();
+        private final SortedSet<String> externalPackages = new TreeSet<>();
+        private String className;
+        private String ownPackage;
+        private int majorVersion;
+
+        private InfoVisitor() {
+            super(Opcodes.ASM9);
+        }
+
+        @Override
+        public void visit(
+                int version,
+                int access,
+                String name,
+                String signature,
+                String superName,
+                String[] interfaces) {
+            majorVersion = version & 0xFFFF;
+            className = name.replace('/', '.');
+            ownPackage = packageName(name);
+            addInternalName(superName);
+            if (interfaces != null) {
+                for (String interfaceName : interfaces) {
+                    addInternalName(interfaceName);
+                }
+            }
+            addSignature(signature, false);
+        }
+
+        @Override
+        public void visitOuterClass(String owner, String name, String descriptor) {
+            addInternalName(owner);
+            addDescriptor(descriptor);
+        }
+
+        @Override
+        public void visitInnerClass(String name, String outerName, String innerName, int access) {
+            addInternalName(name);
+            addInternalName(outerName);
+        }
+
+        @Override
+        public AnnotationVisitor visitAnnotation(String descriptor, boolean visible) {
+            addAnnotation(descriptor);
+            return annotationVisitor();
+        }
+
+        @Override
+        public AnnotationVisitor visitTypeAnnotation(
+                int typeRef,
+                org.objectweb.asm.TypePath typePath,
+                String descriptor,
+                boolean visible) {
+            addAnnotation(descriptor);
+            return annotationVisitor();
+        }
+
+        @Override
+        public RecordComponentVisitor visitRecordComponent(
+                String name,
+                String descriptor,
+                String signature) {
+            addDescriptor(descriptor);
+            addSignature(signature, true);
+            return new RecordComponentVisitor(Opcodes.ASM9) {
+                @Override
+                public AnnotationVisitor visitAnnotation(String annotationDescriptor, boolean visible) {
+                    addAnnotation(annotationDescriptor);
+                    return annotationVisitor();
+                }
+
+                @Override
+                public AnnotationVisitor visitTypeAnnotation(
+                        int typeRef,
+                        org.objectweb.asm.TypePath typePath,
+                        String annotationDescriptor,
+                        boolean visible) {
+                    addAnnotation(annotationDescriptor);
+                    return annotationVisitor();
+                }
+            };
+        }
+
+        @Override
+        public FieldVisitor visitField(
+                int access,
+                String name,
+                String descriptor,
+                String signature,
+                Object value) {
+            addDescriptor(descriptor);
+            addSignature(signature, true);
+            addValue(value);
+            return new FieldVisitor(Opcodes.ASM9) {
+                @Override
+                public AnnotationVisitor visitAnnotation(String annotationDescriptor, boolean visible) {
+                    addAnnotation(annotationDescriptor);
+                    return annotationVisitor();
+                }
+
+                @Override
+                public AnnotationVisitor visitTypeAnnotation(
+                        int typeRef,
+                        org.objectweb.asm.TypePath typePath,
+                        String annotationDescriptor,
+                        boolean visible) {
+                    addAnnotation(annotationDescriptor);
+                    return annotationVisitor();
+                }
+            };
+        }
+
+        @Override
+        public MethodVisitor visitMethod(
+                int access,
+                String name,
+                String descriptor,
+                String signature,
+                String[] exceptions) {
+            addDescriptor(descriptor);
+            addSignature(signature, false);
+            if (exceptions != null) {
+                for (String exception : exceptions) {
+                    addInternalName(exception);
+                }
+            }
+
+            return new MethodVisitor(Opcodes.ASM9) {
+                @Override
+                public AnnotationVisitor visitAnnotation(String annotationDescriptor, boolean visible) {
+                    addAnnotation(annotationDescriptor);
+                    return annotationVisitor();
+                }
+
+                @Override
+                public AnnotationVisitor visitTypeAnnotation(
+                        int typeRef,
+                        org.objectweb.asm.TypePath typePath,
+                        String annotationDescriptor,
+                        boolean visible) {
+                    addAnnotation(annotationDescriptor);
+                    return annotationVisitor();
+                }
+
+                @Override
+                public AnnotationVisitor visitParameterAnnotation(
+                        int parameter,
+                        String annotationDescriptor,
+                        boolean visible) {
+                    addAnnotation(annotationDescriptor);
+                    return annotationVisitor();
+                }
+
+                @Override
+                public AnnotationVisitor visitAnnotationDefault() {
+                    return annotationVisitor();
+                }
+
+                @Override
+                public void visitTypeInsn(int opcode, String type) {
+                    addInternalNameOrDescriptor(type);
+                }
+
+                @Override
+                public void visitFieldInsn(
+                        int opcode,
+                        String owner,
+                        String fieldName,
+                        String fieldDescriptor) {
+                    addInternalName(owner);
+                    addDescriptor(fieldDescriptor);
+                }
+
+                @Override
+                public void visitMethodInsn(
+                        int opcode,
+                        String owner,
+                        String methodName,
+                        String methodDescriptor,
+                        boolean isInterface) {
+                    addInternalName(owner);
+                    addDescriptor(methodDescriptor);
+                }
+
+                @Override
+                public void visitInvokeDynamicInsn(
+                        String name,
+                        String descriptor,
+                        Handle bootstrapMethodHandle,
+                        Object... bootstrapMethodArguments) {
+                    addDescriptor(descriptor);
+                    addHandle(bootstrapMethodHandle);
+                    for (Object argument : bootstrapMethodArguments) {
+                        addValue(argument);
+                    }
+                }
+
+                @Override
+                public void visitLdcInsn(Object value) {
+                    addValue(value);
+                }
+
+                @Override
+                public void visitMultiANewArrayInsn(String descriptor, int dimensions) {
+                    addDescriptor(descriptor);
+                }
+
+                @Override
+                public void visitTryCatchBlock(
+                        org.objectweb.asm.Label start,
+                        org.objectweb.asm.Label end,
+                        org.objectweb.asm.Label handler,
+                        String type) {
+                    addInternalName(type);
+                }
+
+                @Override
+                public void visitLocalVariable(
+                        String variableName,
+                        String variableDescriptor,
+                        String variableSignature,
+                        org.objectweb.asm.Label start,
+                        org.objectweb.asm.Label end,
+                        int index) {
+                    addDescriptor(variableDescriptor);
+                    addSignature(variableSignature, true);
+                }
+            };
+        }
+
+        private AnnotationVisitor annotationVisitor() {
+            return new AnnotationVisitor(Opcodes.ASM9) {
+                @Override
+                public void visit(String name, Object value) {
+                    addValue(value);
+                }
+
+                @Override
+                public void visitEnum(String name, String descriptor, String value) {
+                    addDescriptor(descriptor);
+                }
+
+                @Override
+                public AnnotationVisitor visitAnnotation(String name, String descriptor) {
+                    addAnnotation(descriptor);
+                    return annotationVisitor();
+                }
+
+                @Override
+                public AnnotationVisitor visitArray(String name) {
+                    return annotationVisitor();
+                }
+            };
+        }
+
+        private void addAnnotation(String descriptor) {
+            Type annotationType = Type.getType(descriptor);
+            if (annotationType.getSort() == Type.OBJECT) {
+                annotations.add(annotationType.getClassName());
+                addInternalName(annotationType.getInternalName());
+            }
+        }
+
+        private void addValue(Object value) {
+            if (value instanceof Type type) {
+                addType(type);
+            } else if (value instanceof Handle handle) {
+                addHandle(handle);
+            } else if (value instanceof ConstantDynamic constantDynamic) {
+                addDescriptor(constantDynamic.getDescriptor());
+                addHandle(constantDynamic.getBootstrapMethod());
+                for (int index = 0; index < constantDynamic.getBootstrapMethodArgumentCount(); index++) {
+                    addValue(constantDynamic.getBootstrapMethodArgument(index));
+                }
+            }
+        }
+
+        private void addHandle(Handle handle) {
+            addInternalName(handle.getOwner());
+            addDescriptor(handle.getDesc());
+        }
+
+        private void addDescriptor(String descriptor) {
+            if (descriptor == null || descriptor.isEmpty()) {
+                return;
+            }
+            Type type = descriptor.charAt(0) == '('
+                    ? Type.getMethodType(descriptor)
+                    : Type.getType(descriptor);
+            addType(type);
+        }
+
+        private void addType(Type type) {
+            switch (type.getSort()) {
+                case Type.ARRAY -> addType(type.getElementType());
+                case Type.OBJECT -> addInternalName(type.getInternalName());
+                case Type.METHOD -> {
+                    addType(type.getReturnType());
+                    for (Type argument : type.getArgumentTypes()) {
+                        addType(argument);
+                    }
+                }
+                default -> {
+                    // Primitive types do not add package dependencies.
+                }
+            }
+        }
+
+        private void addInternalNameOrDescriptor(String name) {
+            if (name == null) {
+                return;
+            }
+            if (name.startsWith("[")) {
+                addDescriptor(name);
+            } else {
+                addInternalName(name);
+            }
+        }
+
+        private void addInternalName(String internalName) {
+            if (internalName == null || internalName.isEmpty()) {
+                return;
+            }
+            String packageName = packageName(internalName);
+            if (!packageName.isEmpty() && !packageName.equals(ownPackage)) {
+                externalPackages.add(packageName.replace('/', '.'));
+            }
+        }
+
+        private void addSignature(String signature, boolean typeSignature) {
+            if (signature == null || signature.isEmpty()) {
+                return;
+            }
+            SignatureVisitor signatureVisitor = new SignatureVisitor(Opcodes.ASM9) {
+                @Override
+                public void visitClassType(String name) {
+                    addInternalName(name);
+                }
+            };
+            SignatureReader reader = new SignatureReader(signature);
+            if (typeSignature) {
+                reader.acceptType(signatureVisitor);
+            } else {
+                reader.accept(signatureVisitor);
+            }
+        }
+
+        private ClassFileInfo toInfo() {
+            List<String> annotationList = new ArrayList<>(annotations);
+            List<String> packageList = new ArrayList<>(externalPackages);
+            return new ClassFileInfo(
+                    className,
+                    majorVersion,
+                    javaVersion(majorVersion),
+                    annotationList,
+                    packageList);
+        }
+
+        private static String packageName(String internalName) {
+            if (internalName == null) {
+                return "";
+            }
+            int separator = internalName.lastIndexOf('/');
+            return separator < 0 ? "" : internalName.substring(0, separator);
+        }
+    }
+}

@@ -1,0 +1,24 @@
+tr.ibb.phoenix.fixture.simple.Greeting -> a.a.a.a.a.a:
+    java.lang.String text -> a
+    void <init>(java.lang.String) -> <init>
+    java.lang.String getText() -> a
+    java.lang.String toString() -> toString
+tr.ibb.phoenix.fixture.simple.GreetingFormatter -> a.a.a.a.a.b:
+    void <init>() -> <init>
+    java.lang.String format(tr.ibb.phoenix.fixture.simple.Person) -> a
+tr.ibb.phoenix.fixture.simple.GreetingService -> a.a.a.a.a.c:
+    tr.ibb.phoenix.fixture.simple.GreetingFormatter formatter -> a
+    void <init>() -> <init>
+    void <init>(tr.ibb.phoenix.fixture.simple.GreetingFormatter) -> <init>
+    tr.ibb.phoenix.fixture.simple.Greeting greet(tr.ibb.phoenix.fixture.simple.Person) -> a
+    tr.ibb.phoenix.fixture.simple.Greeting greet(java.lang.String) -> a
+tr.ibb.phoenix.fixture.simple.InvalidNameException -> a.a.a.a.a.d:
+    void <init>(java.lang.String) -> <init>
+tr.ibb.phoenix.fixture.simple.NameValidator -> a.a.a.a.a.e:
+    void <init>() -> <init>
+    void requireValid(java.lang.String) -> a
+tr.ibb.phoenix.fixture.simple.Person -> a.a.a.a.a.f:
+    long serialVersionUID -> a
+    java.lang.String name -> b
+    void <init>(java.lang.String) -> <init>
+    java.lang.String getName() -> a
