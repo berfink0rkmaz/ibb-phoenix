@@ -49,6 +49,10 @@ Compiled classes: 6/6
 Summary report: /tmp/ilk-deneme/summary-report.md
 ```
 
+`Compiled classes`, derleme hatası olmayan sınıf sayısını ve JAR'daki toplam sınıf
+sayısını gösterir. Ayrıntısı [Üretilen proje ve raporlar](#üretilen-proje-ve-raporlar)
+bölümünde.
+
 > Kurum ağında değilsen 2. adımın sonuna
 > `--phoenix.artifactory.base-url=https://repo.maven.apache.org/maven2` ekle.
 > Nedeni [Artifactory ve settings.xml](#artifactory-ve-settingsxml) bölümünde.
@@ -60,6 +64,8 @@ Summary report: /tmp/ilk-deneme/summary-report.md
 - **Java 21 veya üzeri** (`java -version` ile kontrol et)
 - **Maven 3.6.3 veya üzeri**, `PATH` üzerinde (`mvn -v` ile kontrol et).
   Araç, ürettiği projeyi derlemek için de Maven'ı kullanır.
+- **Java 8 veya sonrasıyla derlenmiş JAR'lar.** Araç bu sürümler için tasarlandı;
+  daha eski JAR'lar için [Neler yapamaz](#neler-yapamaz) bölümüne bak.
 - **Kurum ağı veya VPN**: Varsayılan Artifactory adresi
   (`http://sdlc2:8282/artifactory/repo`) yalnızca kurum içinden erişilebilir.
 
@@ -174,6 +180,10 @@ X-Phoenix-Build-Status: SUCCESS
 X-Phoenix-Compiled-Classes: 6/6
 ```
 
+`X-Phoenix-Build-Status` derleme sonucudur (`SUCCESS`, `FAILED`, `TIMED_OUT` veya
+`START_FAILED`). `X-Phoenix-Compiled-Classes` ise komut satırındaki
+`Compiled classes` ile aynı sayıdır: derleme hatası olmayan sınıflar / toplam sınıf.
+
 `/convert` gerçek bir Maven derlemesi çalıştırdığı için cevap birkaç saniyeden
 birkaç dakikaya kadar sürebilir.
 
@@ -208,13 +218,26 @@ proje/
 └── .gitignore
 ```
 
-**İlk bakılacak dosya `summary-report.md`'dir.** İçinde şunlar vardır:
+**İlk bakılacak dosya `summary-report.md`'dir.** En üstte kalın yazılmış tek
+cümlelik bir sonuç vardır. Bu cümle derlemenin nasıl bittiğine göre değişir:
 
-- Kaç sınıf vardı, kaçı derlendi (örneğin "6 sınıf bulundu; 6 tanesi derlendi").
-- Derlenemeyen sınıflar.
+| Derleme | Özet cümlesi (örnek) |
+|---|---|
+| Başarılı | **6 sınıf bulundu; 6 tanesi derlendi.** |
+| Hatayla bitti | **6 sınıf bulundu; 5 tanesi derleme hatası vermedi, 1 tanesi elle düzeltilmeli.** |
+| Hiç tamamlanmadı (zaman aşımı, Maven bulunamadı, bağımlılık indirilemedi) | **6 sınıf bulundu; derleme tamamlanamadığı için (TIMED_OUT) hiçbir sınıf doğrulanamadı.** |
+
+Derleme hatayla bittiğinde javac genellikle hiçbir `.class` dosyası yazmaz. Bu yüzden
+araç o durumda `.class` dosyalarına değil derleme hatalarına bakar: kaynak dosyası
+üretilmiş ve hakkında hata bildirilmemiş sınıflar "derleme hatası vermedi" sayılır.
+İç sınıflar (`Dis$Ic`) kendi dış sınıflarının dosyasına bağlanır.
+
+Cümlenin altında şunlar listelenir:
+
+- Derleme hatası olmayan sınıflar ve olanlar.
 - Artifactory'de bulunamayan ve durumu doğrulanamayan kütüphaneler.
 - Elle incelenmesi gerekenler: decompile hataları, derleme hataları (dosya,
-  satır ve neden) ve kütüphane sorunları.
+  satır ve neden), kaynak dosyası hiç üretilemeyen sınıflar ve kütüphane sorunları.
 
 `analysis-report.json` ise JAR'ın tüm analizini içerir: sınıf listesi, her sınıfın
 Java sürümü, kullandığı dış paketler, tespit edilen framework'ler, Maven bilgileri,
@@ -321,9 +344,14 @@ Ayarlar komut satırında `--ad=değer` biçiminde verilir. Sunucu modunda da ay
   `javax.swing` vb.) dış paket sayılmaz. Sınıflar JVM'e yüklenmez, yani JAR'daki
   kod hiçbir zaman çalıştırılmaz.
 - **Kullanılan framework'leri tespit eder:** Spring, SLF4J, Jackson, Hibernate gibi
-  14 yaygın kütüphane ailesi.
+  14 yaygın kütüphane ailesi. `javax` paketlerinden yalnızca Java EE'ye ait olanlar
+  (`javax.servlet`, `javax.persistence`, `javax.validation` vb.) "Java EE" sayılır;
+  `javax.crypto`, `javax.swing` gibi Java SE paketleri sayılmaz.
 - **Maven bilgisini okur:** JAR'daki `pom.properties` ve `MANIFEST.MF` dosyalarından
-  `groupId`, `artifactId` ve `version`.
+  `groupId`, `artifactId` ve `version`. İçine başka kütüphaneler gömülmüş JAR'larda
+  birden fazla `pom.properties` olabilir; bu durumda yalnızca manifest başlığıyla ya da
+  dosya adıyla tek başına eşleşen seçilir. Hiçbiri net değilse tahmin yapılmaz:
+  `groupId` boş bırakılır, ad ve sürüm manifest'ten veya dosya adından alınır.
 - **Spring Boot fat JAR'larını açar:** `BOOT-INF/lib` ve `WEB-INF/lib` altındaki
   kütüphaneleri bulur ve her birinin Maven bilgisini okur.
 - **Paket adından kütüphane bulur:** 17 yaygın paket için tablo kullanır
@@ -351,13 +379,23 @@ Bu sınırları bilmek, sonucu doğru yorumlamak için önemlidir:
 - **Decompile her zaman kusursuz değildir.** Karmaşık generic yapılar, lambda'lar veya
   sıra dışı bytecode bazen hatalı Java kodu üretir. Bu sınıflar
   `summary-report.md`'de elle düzeltilecekler arasında listelenir.
-- **Java 5, 6 ve 7 ile derlenmiş JAR'lar:** Araç `pom.xml`'deki Java sürümünü JAR'dan
-  okur. Ama güncel JDK'lar en düşük Java 8 hedefini destekler; bu tür projelerde
-  derleme "release version not supported" hatası verir. Çözüm: `pom.xml`'deki
-  `maven.compiler.release` değerini elle `8` yapmak.
+- **Java 7 ve öncesiyle derlenmiş JAR'lar desteklenmez.** Araç Java 8 ve sonrası için
+  tasarlandı. `pom.xml`'deki Java sürümü JAR'dan okunur; güncel JDK'lar en düşük Java 8
+  hedefini desteklediği için daha eski JAR'larda derleme "release version not
+  supported" hatası verir. Gerekirse `pom.xml`'deki `maven.compiler.release` değeri
+  elle `8` yapılabilir.
+- **Birden fazla Java sürümü içeren (multi-release) JAR'lar özel olarak ele alınmaz.**
+  `META-INF/versions/<sürüm>/` altındaki sınıflar ayrı bir kaynak klasörüne konmaz:
+  aynı sınıfın yalnızca bir sürümü projeye girer ve `pom.xml`'deki Java sürümü en
+  yüksek sürüme göre belirlenir. Bu tür JAR'larda sonucu elle kontrol et.
+- **WAR dosyaları desteklenmez.** Araç JAR dosyaları için tasarlandı; `WEB-INF/classes`
+  altındaki sınıflar doğru eşleştirilmez.
 - **Maven koordinatı bulunamayan kütüphaneler pom'a girmez.** İçinde
   `pom.properties` olmayan ve paket tablosunda karşılığı bulunmayan kütüphaneler
-  (örneğin `tomcat-embed-core`) "belirsiz" kalır.
+  (örneğin `tomcat-embed-core`) "belirsiz" kalır. Aynısı, içine başka kütüphane
+  gömülmüş ve kendi `pom.properties`'i net olarak bulunamayan kütüphaneler için de
+  geçerlidir. "Belirsiz" kütüphaneler `lib/` klasörüne de kopyalanmaz; onları kullanan
+  sınıflar derlenmez ve raporda listelenir.
 - **Yalnızca paket adından tespit edilen kütüphanelerin sürümü bilinmez.**
   Bunlar raporda görünür ama `pom.xml`'e eklenmez.
 - **Spring Boot yükleyici sınıfları da projeye girer.** Fat JAR'ların kökündeki
@@ -426,6 +464,10 @@ src/main/java/tr/ibb/phoenix/
 - `LibraryCatalogService` iç JAR'ları tarar (`NestedJarLibraryScanner`), paket adlarını
   koordinata eşler (`KnownLibraryCoordinateMapper`), Artifactory'de doğrular
   (`MavenArtifactRepositoryVerifier`) ve sonuçları birleştirir (`LibraryListMerger`).
+- CFR ve Vineflower adaptörleri (`CfrDecompiler`, `VineflowerDecompiler`) yalnızca
+  motora özel çeviri işini yapar. "JAR'da sınıf var mı?" ve "hangi `.java` dosyaları
+  çıkmalıydı?" gibi motordan bağımsız kontroller ortak `ExpectedSources` sınıfındadır;
+  böylece iki motor aynı ölçüyle değerlendirilir.
 - `RecoveredProjectGenerator` tüm akışı çalıştırır: analiz, decompile
   (`DecompilerSelector` ile seçilen motor), kaynak kopyalama (`JarResourceExtractor`),
   `pom.xml` ve `lib/` (`MavenProjectDescriptorGenerator`), `settings.xml`
