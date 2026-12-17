@@ -18,7 +18,20 @@ import java.util.TreeSet;
 public class FrameworkDetector {
     private static final Map<String, String> PACKAGE_PREFIXES = Map.ofEntries(
             Map.entry("org.springframework", "Spring"),
-            Map.entry("javax", "Java EE (javax)"),
+            // Only Java EE packages: javax.crypto, javax.sql, javax.swing etc. belong to Java SE.
+            Map.entry("javax.servlet", "Java EE (javax)"),
+            Map.entry("javax.persistence", "Java EE (javax)"),
+            Map.entry("javax.validation", "Java EE (javax)"),
+            Map.entry("javax.ejb", "Java EE (javax)"),
+            Map.entry("javax.jms", "Java EE (javax)"),
+            Map.entry("javax.ws.rs", "Java EE (javax)"),
+            Map.entry("javax.faces", "Java EE (javax)"),
+            Map.entry("javax.enterprise", "Java EE (javax)"),
+            Map.entry("javax.inject", "Java EE (javax)"),
+            Map.entry("javax.mail", "Java EE (javax)"),
+            Map.entry("javax.websocket", "Java EE (javax)"),
+            Map.entry("javax.json", "Java EE (javax)"),
+            Map.entry("javax.batch", "Java EE (javax)"),
             Map.entry("jakarta", "Jakarta EE"),
             Map.entry("org.slf4j", "SLF4J"),
             Map.entry("ch.qos.logback", "Logback"),

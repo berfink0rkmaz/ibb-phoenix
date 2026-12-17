@@ -21,7 +21,7 @@ class CfrDecompilerTest {
     @Test
     void decompilesSimpleJarIntoMavenSourceLayout(@TempDir Path outputDirectory) {
         DecompilationResult result = decompiler.decompile(
-                Path.of("fixtures/simple/simple.jar"),
+                Path.of("fixtures/boot/fixture-simple.jar"),
                 outputDirectory);
 
         assertEquals("CFR", result.decompilerName());
@@ -51,7 +51,7 @@ class CfrDecompilerTest {
     }
 
     private static void createJarWithBrokenClass(Path outputJar) throws Exception {
-        try (ZipFile input = new ZipFile("fixtures/simple/simple.jar");
+        try (ZipFile input = new ZipFile("fixtures/boot/fixture-simple.jar");
              JarOutputStream output =
                      new JarOutputStream(Files.newOutputStream(outputJar))) {
             Enumeration<? extends ZipEntry> entries = input.entries();

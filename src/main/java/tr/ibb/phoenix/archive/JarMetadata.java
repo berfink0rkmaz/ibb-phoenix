@@ -1,6 +1,8 @@
 package tr.ibb.phoenix.archive;
 
+import java.util.Collections;
 import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * Stores Maven coordinates and manifest attributes read from a JAR.
@@ -14,6 +16,7 @@ public record JarMetadata(
         Map<String, String> manifestAttributes) {
 
     public JarMetadata {
-        manifestAttributes = Map.copyOf(manifestAttributes);
+        // TreeMap keeps the keys alphabetical, so the JSON report has the same order on every run.
+        manifestAttributes = Collections.unmodifiableMap(new TreeMap<>(manifestAttributes));
     }
 }

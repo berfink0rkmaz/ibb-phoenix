@@ -90,7 +90,14 @@ public class CfrDecompiler implements Decompiler {
             try {
                 Path target = sourcePath(sourceRoot, source);
                 Files.createDirectories(target.getParent());
-                Files.writeString(target, source.getJava(), StandardCharsets.UTF_8);
+                String javaSource = source.getJava();
+                Files.writeString(target, javaSource, StandardCharsets.UTF_8);
+                if (DecompilationFailureMarker.present(javaSource)) {
+                    errors.add(new DecompilationError(
+                            source.getClassName(),
+                            DecompilationErrorType.CLASS_DECOMPILATION,
+                            "Generated source contains a decompilation failure marker"));
+                }
                 generatedFiles.add(outputDirectory.toAbsolutePath()
                         .normalize()
                         .relativize(target)

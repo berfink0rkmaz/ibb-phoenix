@@ -37,7 +37,8 @@ public class JarMetadataReader {
 
             List<PropertiesEntry> candidates = readPomProperties(jarFile);
             // Shaded JARs can contain several pom.properties files; prefer their own artifact.
-            PropertiesEntry selected = selectPomProperties(candidates, implementationTitle);
+            PropertiesEntry selected = selectPomProperties(
+                    candidates, implementationTitle, jarPath.getFileName().toString());
 
             String groupId = selected == null ? null : selected.properties().getProperty("groupId");
             String artifactId = selected == null ? implementationTitle
@@ -90,23 +91,45 @@ public class JarMetadataReader {
         return entries;
     }
 
-    private static PropertiesEntry selectPomProperties(
+    /**
+     * Picks the JAR's own pom.properties. A shaded JAR may also contain the pom.properties of
+     * libraries copied into it, so with several candidates only a clear match is accepted:
+     * the manifest title, or else the JAR file name. Otherwise nothing is chosen, because an
+     * empty coordinate is better than reporting the JAR as one of its libraries.
+     */
+    static PropertiesEntry selectPomProperties(
             List<PropertiesEntry> candidates,
-            String implementationTitle) {
+            String implementationTitle,
+            String jarFileName) {
         if (candidates.isEmpty()) {
             return null;
         }
-        if (implementationTitle != null) {
-            for (PropertiesEntry candidate : candidates) {
-                if (implementationTitle.equals(
-                        candidate.properties().getProperty("artifactId"))) {
-                    return candidate;
-                }
-            }
+        if (candidates.size() == 1) {
+            return candidates.getFirst();
         }
-        return candidates.getFirst();
+        PropertiesEntry byTitle = single(candidates, candidate ->
+                implementationTitle != null
+                        && implementationTitle.equals(candidate.properties().getProperty("artifactId")));
+        if (byTitle != null) {
+            return byTitle;
+        }
+        String jarBaseName = jarFileName != null && jarFileName.endsWith(".jar")
+                ? jarFileName.substring(0, jarFileName.length() - 4) : jarFileName;
+        return single(candidates, candidate -> {
+            String artifactId = candidate.properties().getProperty("artifactId");
+            String version = candidate.properties().getProperty("version");
+            return artifactId != null && jarBaseName != null
+                    && (jarBaseName.equals(artifactId) || jarBaseName.equals(artifactId + "-" + version));
+        });
     }
 
-    private record PropertiesEntry(String entryName, Properties properties) {
+    /** Returns the only candidate that matches, or null when none or several match. */
+    private static PropertiesEntry single(
+            List<PropertiesEntry> candidates, java.util.function.Predicate<PropertiesEntry> matches) {
+        List<PropertiesEntry> found = candidates.stream().filter(matches).toList();
+        return found.size() == 1 ? found.getFirst() : null;
+    }
+
+    record PropertiesEntry(String entryName, Properties properties) {
     }
 }

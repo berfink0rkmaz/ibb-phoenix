@@ -44,7 +44,7 @@ class JarInspectorTest {
 
     @Test
     void listsAllClassesFromSimpleFixture() throws Exception {
-        Path fixture = Path.of("fixtures/simple/simple.jar");
+        Path fixture = Path.of("fixtures/boot/fixture-simple.jar");
 
         JarContents contents = inspector.inspect(fixture);
 

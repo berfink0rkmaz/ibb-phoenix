@@ -24,6 +24,13 @@ import java.util.TreeSet;
  */
 @Component
 public class ClassFileAnalyzer {
+    private static final List<String> JDK_PACKAGE_ROOTS =
+            List.of("java", "javax/accessibility", "javax/annotation", "javax/crypto",
+                    "javax/imageio", "javax/lang/model", "javax/management", "javax/naming",
+                    "javax/net", "javax/print", "javax/rmi", "javax/script", "javax/security",
+                    "javax/sound", "javax/sql", "javax/swing", "javax/tools", "javax/xml",
+                    "jdk", "sun", "com/sun", "org/w3c", "org/xml", "org/ietf/jgss");
+
     /** Parses bytecode bytes without loading the class into the running JVM. */
     public ClassFileInfo analyze(byte[] classBytes) {
         InfoVisitor visitor = new InfoVisitor();
@@ -224,7 +231,8 @@ public class ClassFileAnalyzer {
                         String methodName,
                         String methodDescriptor,
                         boolean isInterface) {
-                    addInternalName(owner);
+                    // Array methods such as Type[].clone() use "[Lpkg/Type;" as owner, not a class name.
+                    addInternalNameOrDescriptor(owner);
                     addDescriptor(methodDescriptor);
                 }
 
@@ -368,9 +376,20 @@ public class ClassFileAnalyzer {
                 return;
             }
             String packageName = packageName(internalName);
-            if (!packageName.isEmpty() && !packageName.equals(ownPackage)) {
+            if (!packageName.isEmpty()
+                    && !isStandardJdkPackage(packageName)
+                    && !isOwnPackage(packageName)) {
                 externalPackages.add(packageName.replace('/', '.'));
             }
+        }
+
+        private boolean isOwnPackage(String packageName) {
+            return packageName.equals(ownPackage) || packageName.startsWith(ownPackage + "/");
+        }
+
+        private static boolean isStandardJdkPackage(String packageName) {
+            return JDK_PACKAGE_ROOTS.stream()
+                    .anyMatch(root -> packageName.equals(root) || packageName.startsWith(root + "/"));
         }
 
         private void addSignature(String signature, boolean typeSignature) {

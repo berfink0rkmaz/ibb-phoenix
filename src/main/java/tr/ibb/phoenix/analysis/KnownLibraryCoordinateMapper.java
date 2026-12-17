@@ -1,13 +1,15 @@
 package tr.ibb.phoenix.analysis;
 
 import org.springframework.stereotype.Component;
+import tr.ibb.phoenix.archive.NestedLibraryMetadata;
 
 import java.util.Comparator;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
 /**
- * Maps recognized Java package names to their Maven group and artifact IDs.
+ * Resolves Maven coordinates from embedded metadata or recognized package names.
  */
 @Component
 public class KnownLibraryCoordinateMapper {
@@ -45,6 +47,50 @@ public class KnownLibraryCoordinateMapper {
                         || packageName.startsWith(mapping.packagePrefix() + "."))
                 .findFirst()
                 .map(PackageMapping::coordinate);
+    }
+
+    /** Maps package names to an independent, sorted list of known Maven coordinates. */
+    public List<PackageLibraryMatch> mapPackages(Collection<String> packageNames) {
+        if (packageNames == null) {
+            return List.of();
+        }
+        return packageNames.stream()
+                .filter(packageName -> packageName != null && !packageName.isBlank())
+                .distinct()
+                .map(packageName -> findByPackageName(packageName)
+                        .map(coordinate -> new PackageLibraryMatch(
+                                packageName, coordinate.groupId(), coordinate.artifactId())))
+                .flatMap(Optional::stream)
+                .sorted(Comparator.comparing(PackageLibraryMatch::packageName)
+                        .thenComparing(PackageLibraryMatch::gav))
+                .toList();
+    }
+
+    /** Resolves coordinates from embedded Maven metadata or this package mapping table. */
+    public Optional<LibraryCoordinate> findForLibrary(NestedLibraryMetadata library) {
+        if (library == null) {
+            return Optional.empty();
+        }
+        if (library.groupId() != null && !library.groupId().isBlank()
+                && library.artifactId() != null && !library.artifactId().isBlank()) {
+            return Optional.of(new LibraryCoordinate(library.groupId(), library.artifactId()));
+        }
+
+        List<LibraryCoordinate> matches = library.classPackages().stream()
+                .map(this::findByPackageName)
+                .flatMap(Optional::stream)
+                .distinct()
+                .toList();
+        Optional<LibraryCoordinate> artifactMatch = matches.stream()
+                .filter(candidate -> candidate.artifactId().equals(library.artifactId()))
+                .findFirst();
+        if (artifactMatch.isPresent()) {
+            return artifactMatch;
+        }
+        if (library.artifactId() == null || library.artifactId().isBlank()) {
+            return matches.stream().findFirst();
+        }
+        return Optional.empty();
     }
 
     public int mappingCount() {

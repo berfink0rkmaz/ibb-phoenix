@@ -85,9 +85,22 @@ public class VineflowerDecompiler implements Decompiler {
 
         List<String> generated = new ArrayList<>();
         for (Map.Entry<String, String> entry : expected.entrySet()) {
-            if (Files.isRegularFile(outputDirectory.toAbsolutePath()
-                    .normalize().resolve(entry.getKey()))) {
+            Path sourceFile = outputDirectory.toAbsolutePath().normalize().resolve(entry.getKey());
+            if (Files.isRegularFile(sourceFile)) {
                 generated.add(entry.getKey());
+                try {
+                    if (DecompilationFailureMarker.present(Files.readString(sourceFile))) {
+                        errors.add(new DecompilationError(
+                                entry.getValue(),
+                                DecompilationErrorType.CLASS_DECOMPILATION,
+                                "Generated source contains a decompilation failure marker"));
+                    }
+                } catch (IOException exception) {
+                    errors.add(new DecompilationError(
+                            entry.getValue(),
+                            DecompilationErrorType.OUTPUT_IO,
+                            messageOf(exception)));
+                }
             } else {
                 errors.add(new DecompilationError(entry.getValue(),
                         DecompilationErrorType.CLASS_DECOMPILATION,

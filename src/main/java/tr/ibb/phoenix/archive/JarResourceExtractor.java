@@ -71,7 +71,7 @@ public class JarResourceExtractor {
     }
 
     private static String resourceName(String entryName) {
-        if (entryName.endsWith(".class")) {
+        if (entryName.endsWith(".class") || isRegeneratedMetaInfFile(entryName)) {
             return null;
         }
         if (entryName.startsWith("BOOT-INF/classes/")) {
@@ -81,10 +81,29 @@ public class JarResourceExtractor {
             return entryName.substring("WEB-INF/classes/".length());
         }
         if (entryName.startsWith("BOOT-INF/")
-                || entryName.startsWith("WEB-INF/")
-                || entryName.startsWith("META-INF/")) {
+                || entryName.startsWith("WEB-INF/")) {
             return null;
         }
         return entryName;
+    }
+
+    /** Keeps runtime metadata while omitting signatures and Maven metadata replaced by the build. */
+    private static boolean isRegeneratedMetaInfFile(String entryName) {
+        String normalized = entryName;
+        if (normalized.startsWith("BOOT-INF/classes/")) {
+            normalized = normalized.substring("BOOT-INF/classes/".length());
+        } else if (normalized.startsWith("WEB-INF/classes/")) {
+            normalized = normalized.substring("WEB-INF/classes/".length());
+        }
+        String upper = normalized.toUpperCase(java.util.Locale.ROOT);
+        if (!upper.startsWith("META-INF/")) {
+            return false;
+        }
+        String metaInfPath = upper.substring("META-INF/".length());
+        if (metaInfPath.equals("MANIFEST.MF") || metaInfPath.startsWith("MAVEN/")) {
+            return true;
+        }
+        return metaInfPath.endsWith(".SF") || metaInfPath.endsWith(".RSA")
+                || metaInfPath.endsWith(".DSA") || metaInfPath.endsWith(".EC");
     }
 }

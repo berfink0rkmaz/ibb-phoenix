@@ -47,4 +47,20 @@ class FrameworkDetectorTest {
                 List.of("Jackson", "Java EE (javax)", "SLF4J"),
                 detected.stream().map(DetectedLibrary::name).toList());
     }
+
+    @Test
+    void doesNotReportJavaSePackagesAsJavaEe() {
+        ClassFileInfo desktopApp = new ClassFileInfo(
+                "example.Encryptor", 52, "Java 8", List.of(),
+                List.of("javax.crypto", "javax.sql", "javax.swing.table"));
+        ClassFileInfo webApp = new ClassFileInfo(
+                "example.Repository", 52, "Java 8", List.of(),
+                List.of("javax.persistence", "javax.servletx.lookalike"));
+
+        assertTrue(new FrameworkDetector().detect(List.of(desktopApp)).isEmpty());
+        List<DetectedLibrary> detected = new FrameworkDetector().detect(List.of(webApp));
+        assertEquals(1, detected.size());
+        assertEquals("Java EE (javax)", detected.getFirst().name());
+        assertEquals(List.of("javax.persistence"), detected.getFirst().matchedPackages());
+    }
 }
