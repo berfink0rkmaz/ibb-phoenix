@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+
+phoenix_cli_dir="$(CDPATH= cd "$(dirname "$0")" && pwd)"
+phoenix_cli_jar="$phoenix_cli_dir/../target/ibb-phoenix.jar"
+
+if [ ! -f "$phoenix_cli_jar" ]; then
+    echo "ibb-phoenix.jar was not found. Run 'mvn package' first." >&2
+    exit 1
+fi
+
+exec java -jar "$phoenix_cli_jar" "$@"
