@@ -60,6 +60,7 @@ public class NestedJarLibraryScanner {
         String implementationTitle = null;
         String implementationVersion = null;
         TreeSet<String> classPackages = new TreeSet<>();
+        List<JarMetadataReader.PropertiesEntry> pomCandidates = new ArrayList<>();
 
         try (JarInputStream nestedJar = new JarInputStream(new ByteArrayInputStream(bytes))) {
             Manifest manifest = nestedJar.getManifest();
@@ -82,13 +83,21 @@ public class NestedJarLibraryScanner {
                 }
                 Properties properties = new Properties();
                 properties.load(nestedJar);
-                if (artifactId == null || name.endsWith("/" + implementationTitle + "/pom.properties")) {
-                    groupId = properties.getProperty("groupId", groupId);
-                    artifactId = properties.getProperty("artifactId", artifactId);
-                    version = properties.getProperty("version", version);
-                    pomEntry = name;
-                }
+                pomCandidates.add(new JarMetadataReader.PropertiesEntry(name, properties));
             }
+        }
+
+        // A shaded library can contain the pom.properties of the libraries copied into it. The same
+        // rule as for the outer JAR decides which one is the library itself; if none clearly is,
+        // nothing is chosen and the file name below is used instead of a wrong coordinate.
+        String fileName = jarEntry.substring(jarEntry.lastIndexOf('/') + 1);
+        JarMetadataReader.PropertiesEntry selected =
+                JarMetadataReader.selectPomProperties(pomCandidates, implementationTitle, fileName);
+        if (selected != null) {
+            groupId = selected.properties().getProperty("groupId");
+            artifactId = selected.properties().getProperty("artifactId");
+            version = selected.properties().getProperty("version");
+            pomEntry = selected.entryName();
         }
 
         if (artifactId == null) {

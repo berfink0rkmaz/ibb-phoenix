@@ -2,7 +2,11 @@ package tr.ibb.phoenix.analysis;
 
 import java.util.List;
 
-/** Summarizes compilation coverage, unresolved libraries and remaining manual work. */
+/**
+ * Summarizes compilation coverage, unresolved libraries and remaining manual work.
+ * {@code compiledClasses} counts classes without compiler errors: after a successful build these
+ * are the compiled classes, after a failed build the classes whose source file had no error.
+ */
 public record ProjectSummaryReport(
         int totalClasses,
         int compiledClasses,
@@ -11,7 +15,8 @@ public record ProjectSummaryReport(
         List<String> librariesNotFound,
         List<String> librariesUnverified,
         List<ManualReviewItem> manualActions,
-        MavenBuildStatus buildStatus) {
+        MavenBuildStatus buildStatus,
+        String compilationSummary) {
 
     public ProjectSummaryReport {
         compiledClassNames = List.copyOf(compiledClassNames);
@@ -26,11 +31,10 @@ public record ProjectSummaryReport(
         StringBuilder markdown = new StringBuilder("# Derleme özeti\n\n");
         markdown.append("- Derleme durumu: `").append(buildStatus).append("`\n");
         markdown.append("- JAR'daki sınıf sayısı: ").append(totalClasses).append("\n");
-        markdown.append("- Derlenen sınıf sayısı: ").append(compiledClasses).append("\n");
-        markdown.append("- **").append(totalClasses).append(" sınıf bulundu; ")
-                .append(compiledClasses).append(" tanesi derlendi.**\n");
+        markdown.append("- Derleme hatası olmayan sınıf sayısı: ").append(compiledClasses).append("\n");
+        markdown.append("- **").append(compilationSummary).append("**\n");
 
-        appendList(markdown, "Derlenen sınıflar", compiledClassNames);
+        appendList(markdown, "Derleme hatası olmayan sınıflar", compiledClassNames);
         appendList(markdown, "Derlenemeyen sınıflar", classesNotCompiled);
         appendList(markdown, "Artifactory'de bulunamayan kütüphaneler", librariesNotFound);
         appendList(markdown, "Durumu doğrulanamayan kütüphaneler", librariesUnverified);

@@ -15,9 +15,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
-import java.util.jar.JarEntry;
-import java.util.jar.JarFile;
 
 /**
  * Decompiles JAR classes with CFR and records per-class output or errors.
@@ -45,7 +42,7 @@ public class CfrDecompiler implements Decompiler {
         }
 
         try {
-            if (!containsClassFiles(inputJar)) {
+            if (!ExpectedSources.containsClassFiles(inputJar)) {
                 return failed(
                         DecompilationErrorType.INVALID_ARCHIVE,
                         inputJar.toString(),
@@ -113,7 +110,7 @@ public class CfrDecompiler implements Decompiler {
 
         try {
             for (Map.Entry<String, String> expected :
-                    expectedSourceFiles(inputJar).entrySet()) {
+                    ExpectedSources.expectedSourceFiles(inputJar).entrySet()) {
                 if (!generatedFiles.contains(expected.getKey())) {
                     errors.add(new DecompilationError(
                             expected.getValue(),
@@ -165,49 +162,6 @@ public class CfrDecompiler implements Decompiler {
             throw new IOException("CFR returned an unsafe source path");
         }
         return target;
-    }
-
-    private static boolean containsClassFiles(Path inputJar) throws IOException {
-        try (JarFile jarFile = new JarFile(inputJar.toFile())) {
-            return jarFile.stream()
-                    .filter(entry -> !entry.isDirectory())
-                    .map(JarEntry::getName)
-                    .anyMatch(name -> name.endsWith(".class"));
-        }
-    }
-
-    private static Map<String, String> expectedSourceFiles(Path inputJar)
-            throws IOException {
-        Map<String, String> expected = new TreeMap<>();
-        try (JarFile jarFile = new JarFile(inputJar.toFile())) {
-            var entries = jarFile.entries();
-            while (entries.hasMoreElements()) {
-                JarEntry entry = entries.nextElement();
-                String entryName = entry.getName();
-                if (entry.isDirectory() || !entryName.endsWith(".class")) {
-                    continue;
-                }
-
-                String classPath = entryName;
-                if (classPath.startsWith("BOOT-INF/classes/")) {
-                    classPath = classPath.substring("BOOT-INF/classes/".length());
-                } else if (classPath.startsWith("META-INF/versions/")) {
-                    int versionEnd = classPath.indexOf('/', "META-INF/versions/".length());
-                    if (versionEnd >= 0) {
-                        classPath = classPath.substring(versionEnd + 1);
-                    }
-                }
-
-                classPath = classPath.substring(0, classPath.length() - ".class".length());
-                int innerClassSeparator = classPath.indexOf('$');
-                if (innerClassSeparator >= 0) {
-                    classPath = classPath.substring(0, innerClassSeparator);
-                }
-                String outputPath = "src/main/java/" + classPath + ".java";
-                expected.putIfAbsent(outputPath, entryName);
-            }
-        }
-        return expected;
     }
 
     private static DecompilationResult failed(

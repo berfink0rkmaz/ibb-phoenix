@@ -24,10 +24,11 @@ class ProjectSummaryReportGeneratorTest {
 
     @Test
     void writesClassCountsMissingLibrariesAndManualActions() throws Exception {
+        // A and B were decompiled, C was not. B has a compiler error, so javac wrote no .class files.
         Path project = temporaryDirectory.resolve("project");
-        Path classes = Files.createDirectories(project.resolve("target/classes/example"));
-        Files.createFile(classes.resolve("A.class"));
-        Files.createFile(classes.resolve("B.class"));
+        Path sources = Files.createDirectories(project.resolve("src/main/java/example"));
+        Files.createFile(sources.resolve("A.java"));
+        Files.createFile(sources.resolve("B.java"));
 
         List<ClassFileInfo> classInfos = List.of(
                 classInfo("example.A"), classInfo("example.B"), classInfo("example.C"));
@@ -62,9 +63,9 @@ class ProjectSummaryReportGeneratorTest {
         generator.write(project, summary);
 
         assertEquals(3, summary.totalClasses());
-        assertEquals(2, summary.compiledClasses());
-        assertEquals(List.of("example.A", "example.B"), summary.compiledClassNames());
-        assertEquals(List.of("example.C"), summary.classesNotCompiled());
+        assertEquals(1, summary.compiledClasses());
+        assertEquals(List.of("example.A"), summary.compiledClassNames());
+        assertEquals(List.of("example.B", "example.C"), summary.classesNotCompiled());
         assertEquals(List.of("com.example:missing-lib:1.2"), summary.librariesNotFound());
         assertEquals(List.of("com.example:unknown-lib:2.0"), summary.librariesUnverified());
         assertTrue(summary.manualActions().stream()
@@ -73,15 +74,67 @@ class ProjectSummaryReportGeneratorTest {
         assertTrue(summary.manualActions().stream()
                 .anyMatch(item -> item.item().equals("example/C.class")
                         && item.reason().equals("Unsupported bytecode")));
+        assertTrue(summary.manualActions().stream()
+                .anyMatch(item -> item.item().equals("example.C")
+                        && item.reason().startsWith("Kaynak dosya üretilemedi")));
+        assertTrue(summary.manualActions().stream()
+                .noneMatch(item -> item.item().equals("example.A")), "A has no error and needs no review");
         assertTrue(Files.readString(project.resolve("summary-report.md"))
-                .contains("3 sınıf bulundu; 2 tanesi derlendi."));
+                .contains("3 sınıf bulundu; 1 tanesi derleme hatası vermedi, 2 tanesi elle düzeltilmeli."));
         JsonNode json = new ObjectMapper().readTree(project.resolve("summary-report.json").toFile());
         assertEquals(3, json.path("totalClasses").asInt());
-        assertEquals(2, json.path("compiledClasses").asInt());
+        assertEquals(1, json.path("compiledClasses").asInt());
         assertEquals(1, json.path("librariesNotFound").size());
     }
 
     private static ClassFileInfo classInfo(String name) {
         return new ClassFileInfo(name, 52, "Java 8", List.of(), List.of());
+    }
+
+    @Test
+    void countsCompiledClassesAfterSuccessfulBuild() throws Exception {
+        Path project = temporaryDirectory.resolve("success");
+        Path sources = Files.createDirectories(project.resolve("src/main/java/example"));
+        Files.createFile(sources.resolve("A.java"));
+        Path classes = Files.createDirectories(project.resolve("target/classes/example"));
+        Files.createFile(classes.resolve("A.class"));
+        Files.createFile(classes.resolve("A$1.class"));
+
+        ProjectSummaryReport summary = new ProjectSummaryReportGenerator().generate(
+                project, analysis("example.A", "example.A$1"),
+                DecompilationResult.success("CFR", List.of("src/main/java/example/A.java")),
+                new MavenBuildResult(MavenBuildStatus.SUCCESS, 0, 10, "BUILD SUCCESS"));
+
+        assertEquals(2, summary.compiledClasses());
+        assertEquals("2 sınıf bulundu; 2 tanesi derlendi.", summary.compilationSummary());
+    }
+
+    @Test
+    void doesNotCountAnyClassWhenTheBuildDidNotRun() throws Exception {
+        Path project = temporaryDirectory.resolve("timeout");
+        Path sources = Files.createDirectories(project.resolve("src/main/java/example"));
+        Files.createFile(sources.resolve("A.java"));
+
+        ProjectSummaryReport summary = new ProjectSummaryReportGenerator().generate(
+                project, analysis("example.A"),
+                DecompilationResult.success("CFR", List.of("src/main/java/example/A.java")),
+                new MavenBuildResult(MavenBuildStatus.TIMED_OUT, null, 180_000, ""));
+
+        assertEquals(0, summary.compiledClasses());
+        assertEquals("1 sınıf bulundu; derleme tamamlanamadığı için (TIMED_OUT) hiçbir sınıf doğrulanamadı.",
+                summary.compilationSummary());
+        assertTrue(summary.manualActions().stream()
+                .anyMatch(item -> item.item().equals("Maven derlemesi")));
+    }
+
+    private static JarAnalysisReport analysis(String... classNames) {
+        List<ClassFileInfo> infos = java.util.Arrays.stream(classNames).map(name -> classInfo(name)).toList();
+        List<String> entries = java.util.Arrays.stream(classNames)
+                .map(name -> name.replace('.', '/') + ".class").toList();
+        return new JarAnalysisReport(
+                new JarContents("fixture.jar", entries, List.of(), List.of()),
+                infos, List.of(),
+                new JarMetadata("fixture.jar", null, null, null, null, Map.of()),
+                List.of(), List.of(), List.of());
     }
 }

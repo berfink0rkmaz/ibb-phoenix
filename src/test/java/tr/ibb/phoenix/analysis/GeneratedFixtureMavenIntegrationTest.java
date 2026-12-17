@@ -49,8 +49,9 @@ class GeneratedFixtureMavenIntegrationTest {
             assertTrue(Files.isRegularFile(output.resolve("summary-report.json")));
             assertTrue(Files.isRegularFile(output.resolve("summary-report.md")));
             assertTrue(Files.readString(output.resolve("summary-report.md"))
-                    .contains(result.summaryReport().totalClasses() + " sınıf bulundu; "
-                            + result.summaryReport().compiledClasses() + " tanesi derlendi."));
+                    .contains(result.summaryReport().compilationSummary()));
+            assertTrue(result.summaryReport().compilationSummary()
+                    .startsWith(result.summaryReport().totalClasses() + " sınıf bulundu; "));
             assertTrue(result.buildResult().output().contains("Downloading from ibb-phoenix-artifactory"),
                     "Maven did not report downloading from the configured Maven mirror. Output:\n"
                             + result.buildResult().output());

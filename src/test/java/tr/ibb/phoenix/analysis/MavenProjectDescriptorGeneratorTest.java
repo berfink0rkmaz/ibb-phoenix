@@ -1,6 +1,7 @@
 package tr.ibb.phoenix.analysis;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import tr.ibb.phoenix.archive.JarContents;
 import tr.ibb.phoenix.archive.JarMetadata;
 
@@ -16,8 +17,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MavenProjectDescriptorGeneratorTest {
     @Test
-    void writesJavaVersionAndFoundDependenciesAndCopiesMissingJars() throws Exception {
-        Path outputDirectory = Path.of("target/test-output/project-descriptor").toAbsolutePath();
+    void writesJavaVersionAndFoundDependenciesAndCopiesMissingJars(@TempDir Path temporaryDirectory)
+            throws Exception {
+        Path outputDirectory = temporaryDirectory.resolve("project-descriptor");
         LibraryCatalogEntry found = library(
                 "com.fasterxml.jackson.core", "jackson-databind", "2.13.5",
                 ArtifactPresence.FOUND, "BOOT-INF/lib/jackson-databind-2.13.5.jar");

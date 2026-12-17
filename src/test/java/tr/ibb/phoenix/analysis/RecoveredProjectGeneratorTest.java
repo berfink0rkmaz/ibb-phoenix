@@ -3,6 +3,7 @@ package tr.ibb.phoenix.analysis;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import tr.ibb.phoenix.archive.JarInspector;
 import tr.ibb.phoenix.archive.JarMetadataReader;
 import tr.ibb.phoenix.archive.JarResourceExtractor;
@@ -19,7 +20,6 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -28,10 +28,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RecoveredProjectGeneratorTest {
+    // JUnit creates a fresh folder for every test and deletes it afterwards.
+    @TempDir
+    Path temporaryDirectory;
+
     @Test
     void writesUntranslatedClassErrorsIntoGeneratedJsonReport() throws Exception {
-        Path output = Path.of("target/test-output/project-with-decompile-error").toAbsolutePath();
-        deleteIfPresent(output);
+        Path output = temporaryDirectory.resolve("project-with-decompile-error");
 
         NestedJarLibraryScanner scanner = new NestedJarLibraryScanner();
         KnownLibraryCoordinateMapper mapper = new KnownLibraryCoordinateMapper();
@@ -81,8 +84,7 @@ class RecoveredProjectGeneratorTest {
 
     @Test
     void createsIntellijFriendlyMavenProjectWithLocalArtifactorySettings() throws Exception {
-        Path output = Path.of("target/test-output/full-project").toAbsolutePath();
-        deleteIfPresent(output);
+        Path output = temporaryDirectory.resolve("full-project");
 
         NestedJarLibraryScanner scanner = new NestedJarLibraryScanner();
         KnownLibraryCoordinateMapper mapper = new KnownLibraryCoordinateMapper();
@@ -133,16 +135,5 @@ class RecoveredProjectGeneratorTest {
                 .contains("\"decompilationErrors\""));
         assertThrows(IOException.class, () -> generator.generate(
                 Path.of("fixtures/boot/fixture-simple.jar"), output));
-    }
-
-    private static void deleteIfPresent(Path directory) throws IOException {
-        if (!Files.exists(directory)) {
-            return;
-        }
-        try (Stream<Path> paths = Files.walk(directory)) {
-            for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
-                Files.delete(path);
-            }
-        }
     }
 }

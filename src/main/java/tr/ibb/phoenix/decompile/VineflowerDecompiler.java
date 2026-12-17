@@ -9,13 +9,9 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Enumeration;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.jar.JarEntry;
-import java.util.jar.JarFile;
 
 /**
  * Decompiles JAR classes with Vineflower and records per-class output or errors.
@@ -40,7 +36,7 @@ public class VineflowerDecompiler implements Decompiler {
         }
 
         try {
-            if (!containsClassFiles(inputJar)) {
+            if (!ExpectedSources.containsClassFiles(inputJar)) {
                 return failed(DecompilationErrorType.INVALID_ARCHIVE,
                         inputJar.toString(), "Input JAR contains no class files");
             }
@@ -76,7 +72,7 @@ public class VineflowerDecompiler implements Decompiler {
 
         Map<String, String> expected;
         try {
-            expected = expectedSourceFiles(inputJar);
+            expected = ExpectedSources.expectedSourceFiles(inputJar);
         } catch (IOException exception) {
             errors.add(new DecompilationError(inputJar.toString(),
                     DecompilationErrorType.INVALID_ARCHIVE, messageOf(exception)));
@@ -120,43 +116,6 @@ public class VineflowerDecompiler implements Decompiler {
             return DecompilationResult.partialSuccess(getName(), generated, errors);
         }
         return DecompilationResult.failed(getName(), errors);
-    }
-
-    private static boolean containsClassFiles(Path inputJar) throws IOException {
-        try (JarFile jar = new JarFile(inputJar.toFile())) {
-            return jar.stream().anyMatch(entry ->
-                    !entry.isDirectory() && entry.getName().endsWith(".class"));
-        }
-    }
-
-    private static Map<String, String> expectedSourceFiles(Path inputJar) throws IOException {
-        Map<String, String> expected = new TreeMap<>();
-        try (JarFile jar = new JarFile(inputJar.toFile())) {
-            Enumeration<JarEntry> entries = jar.entries();
-            while (entries.hasMoreElements()) {
-                JarEntry entry = entries.nextElement();
-                String name = entry.getName();
-                if (entry.isDirectory() || !name.endsWith(".class")) {
-                    continue;
-                }
-                String classPath = name;
-                if (classPath.startsWith("BOOT-INF/classes/")) {
-                    classPath = classPath.substring("BOOT-INF/classes/".length());
-                } else if (classPath.startsWith("META-INF/versions/")) {
-                    int versionEnd = classPath.indexOf('/', "META-INF/versions/".length());
-                    if (versionEnd >= 0) {
-                        classPath = classPath.substring(versionEnd + 1);
-                    }
-                }
-                classPath = classPath.substring(0, classPath.length() - 6);
-                int innerClass = classPath.indexOf('$');
-                if (innerClass >= 0) {
-                    classPath = classPath.substring(0, innerClass);
-                }
-                expected.putIfAbsent("src/main/java/" + classPath + ".java", name);
-            }
-        }
-        return expected;
     }
 
     private static DecompilationResult failed(

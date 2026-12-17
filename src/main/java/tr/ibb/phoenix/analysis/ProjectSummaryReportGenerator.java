@@ -11,6 +11,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /** Creates the final report from analysis, decompilation and Maven results. */
 @Component
@@ -23,15 +25,38 @@ public class ProjectSummaryReportGenerator {
             DecompilationResult decompilation,
             MavenBuildResult build) throws IOException {
         Path normalizedRoot = projectRoot.toAbsolutePath().normalize();
+        // javac usually writes no .class file at all when any file has an error, so after a failed
+        // build the .class files cannot tell which classes were fine. The compiler diagnostics can:
+        // a class is error-free when its source file exists and no diagnostic points to that file.
+        boolean buildSucceeded = build.successful();
+        boolean errorsLocated = !buildSucceeded && !build.compilationErrors().isEmpty();
+        Set<String> filesWithErrors = build.compilationErrors().stream()
+                .map(MavenCompilationError::file)
+                .collect(Collectors.toSet());
         List<String> compiledClassNames = new ArrayList<>();
         List<String> classesNotCompiled = new ArrayList<>();
+        List<String> classesWithoutSource = new ArrayList<>();
         for (ClassFileInfo classInfo : analysis.classes()) {
-            Path classFile = normalizedRoot.resolve("target/classes")
-                    .resolve(classInfo.className().replace('.', '/') + ".class");
-            if (Files.isRegularFile(classFile)) {
+            String sourceFile = sourceFileOf(classInfo.className());
+            boolean sourceExists = Files.isRegularFile(normalizedRoot.resolve(sourceFile));
+            boolean errorFree;
+            if (buildSucceeded) {
+                errorFree = Files.isRegularFile(normalizedRoot.resolve("target/classes")
+                        .resolve(classInfo.className().replace('.', '/') + ".class"));
+            } else if (errorsLocated) {
+                errorFree = sourceExists && !filesWithErrors.contains(sourceFile);
+            } else {
+                // The build stopped before compiling (timeout, Maven missing, dependency download
+                // failed); nothing is known about individual classes.
+                errorFree = false;
+            }
+            if (errorFree) {
                 compiledClassNames.add(classInfo.className());
             } else {
                 classesNotCompiled.add(classInfo.className());
+                if (!sourceExists) {
+                    classesWithoutSource.add(classInfo.className());
+                }
             }
         }
 
@@ -69,25 +94,44 @@ public class ProjectSummaryReportGenerator {
             manualActions.add(new ManualReviewItem("Maven derlemesi",
                     "Derleme " + build.status() + " durumuyla bitti; Maven çıktısını inceleyin."));
         }
-        for (String className : classesNotCompiled) {
-            String sourceFile = "src/main/java/" + className.replace('.', '/') + ".java";
-            boolean hasDiagnostic = build.compilationErrors().stream()
-                    .anyMatch(error -> error.file().equals(sourceFile));
-            if (!hasDiagnostic) {
-                manualActions.add(new ManualReviewItem(className,
-                        "Derlenmiş .class çıktısı yok; decompile sonucunu ve Maven tanılarını kontrol edin."));
-            }
+        for (String className : classesWithoutSource) {
+            manualActions.add(new ManualReviewItem(className,
+                    "Kaynak dosya üretilemedi; decompile hatalarını kontrol edin."));
         }
 
+        int totalClasses = analysis.jarContents().classFiles().size();
         return new ProjectSummaryReport(
-                analysis.jarContents().classFiles().size(),
+                totalClasses,
                 compiledClassNames.size(),
                 compiledClassNames,
                 classesNotCompiled,
                 notFound,
                 unverified,
                 manualActions,
-                build.status());
+                build.status(),
+                compilationSummary(build, errorsLocated, totalClasses,
+                        compiledClassNames.size(), classesNotCompiled.size()));
+    }
+
+    /** The one-line result shown in bold at the top of summary-report.md. */
+    static String compilationSummary(
+            MavenBuildResult build, boolean errorsLocated, int total, int errorFree, int needsWork) {
+        if (build.successful()) {
+            return total + " sınıf bulundu; " + errorFree + " tanesi derlendi.";
+        }
+        if (errorsLocated) {
+            return total + " sınıf bulundu; " + errorFree + " tanesi derleme hatası vermedi, "
+                    + needsWork + " tanesi elle düzeltilmeli.";
+        }
+        return total + " sınıf bulundu; derleme tamamlanamadığı için (" + build.status()
+                + ") hiçbir sınıf doğrulanamadı.";
+    }
+
+    /** Inner classes such as Outer$Inner live in Outer.java. */
+    private static String sourceFileOf(String className) {
+        int innerClassSeparator = className.indexOf('$');
+        String topLevel = innerClassSeparator < 0 ? className : className.substring(0, innerClassSeparator);
+        return "src/main/java/" + topLevel.replace('.', '/') + ".java";
     }
 
     public void write(Path projectRoot, ProjectSummaryReport report) throws IOException {

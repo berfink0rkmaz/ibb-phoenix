@@ -108,7 +108,8 @@ class ConversionControllerTest {
     private static RecoveredProjectResult result(MavenBuildStatus status, int total, int compiled) {
         MavenBuildResult build = new MavenBuildResult(status, status == MavenBuildStatus.SUCCESS ? 0 : 1, 1, "");
         ProjectSummaryReport summary = new ProjectSummaryReport(
-                total, compiled, List.of(), List.of(), List.of(), List.of(), List.of(), status);
+                total, compiled, List.of(), List.of(), List.of(), List.of(), List.of(), status,
+                total + " sınıf bulundu; " + compiled + " tanesi derlendi.");
         return new RecoveredProjectResult(null, null, null, List.of(), null, build, summary);
     }
 
