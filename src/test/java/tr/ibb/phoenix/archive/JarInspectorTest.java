@@ -53,6 +53,17 @@ class JarInspectorTest {
         assertTrue(contents.resourceFiles().isEmpty());
     }
 
+    @Test
+    void keepsTheFullInventoryButListsOnlyApplicationClassesSeparately() throws Exception {
+        JarContents contents = inspector.inspect(Path.of("fixtures/boot/fixture-boot.jar"));
+
+        // The inventory still shows everything in the JAR, including Spring Boot's launcher.
+        assertEquals(70, contents.classFiles().size());
+        assertEquals(2, contents.applicationClasses().size());
+        assertTrue(contents.applicationClasses().stream().allMatch(ApplicationClassEntry::topLevel));
+        assertTrue(contents.skippedVersionedClasses().isEmpty());
+    }
+
     private static void createSampleJar(Path jarPath) throws IOException {
         try (JarOutputStream output =
                      new JarOutputStream(Files.newOutputStream(jarPath))) {

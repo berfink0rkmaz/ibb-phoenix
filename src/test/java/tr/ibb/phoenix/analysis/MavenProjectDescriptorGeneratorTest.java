@@ -30,7 +30,7 @@ class MavenProjectDescriptorGeneratorTest {
                 null, "custom-lib", "1.0", ArtifactPresence.UNKNOWN,
                 "BOOT-INF/lib/custom-lib-1.0.jar");
         JarAnalysisReport report = new JarAnalysisReport(
-                new JarContents("fixture-boot.jar", List.of(), List.of(), List.of()),
+                new JarContents("fixture-boot.jar", List.of(), List.of(), List.of(), List.of(), List.of()),
                 List.of(new ClassFileInfo("example.App", 52, "Java 8", List.of(), List.of())),
                 List.of(),
                 new JarMetadata("fixture-boot.jar", "tr.ibb.phoenix.fixture", "fixture-boot",

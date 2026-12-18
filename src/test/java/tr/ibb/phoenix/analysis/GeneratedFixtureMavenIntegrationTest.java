@@ -9,6 +9,7 @@ import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import tr.ibb.phoenix.PhoenixApplication;
+import tr.ibb.phoenix.archive.ApplicationClassEntry;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -42,16 +43,20 @@ class GeneratedFixtureMavenIntegrationTest {
 
             assertTrue(Files.isRegularFile(output.resolve("pom.xml")), name + " did not produce pom.xml");
             assertTrue(Files.isDirectory(output.resolve("src/main/java")), name + " did not produce Java sources");
-            assertEquals(result.analysisReport().jarContents().classFiles().size(),
-                    result.summaryReport().totalClasses(), name + " summary has the wrong input class count");
+            assertEquals(result.analysisReport().jarContents().applicationClasses().stream()
+                            .filter(ApplicationClassEntry::topLevel).count(),
+                    (long) result.summaryReport().totalClasses(), name + " summary has the wrong input class count");
             assertEquals(result.buildResult().status(), result.summaryReport().buildStatus());
             assertTrue(Files.isRegularFile(output.resolve("analysis-report.json")));
             assertTrue(Files.isRegularFile(output.resolve("summary-report.json")));
             assertTrue(Files.isRegularFile(output.resolve("summary-report.md")));
             assertTrue(Files.readString(output.resolve("summary-report.md"))
                     .contains(result.summaryReport().compilationSummary()));
+            // "N sınıf bulundu; ..." after success or an incomplete build, "N sınıf bulundu: ..." when
+            // errors point to files, so only the shared beginning is checked.
             assertTrue(result.summaryReport().compilationSummary()
-                    .startsWith(result.summaryReport().totalClasses() + " sınıf bulundu; "));
+                    .startsWith(result.summaryReport().totalClasses() + " sınıf bulundu"),
+                    result.summaryReport().compilationSummary());
             assertTrue(result.buildResult().output().contains("Downloading from ibb-phoenix-artifactory"),
                     "Maven did not report downloading from the configured Maven mirror. Output:\n"
                             + result.buildResult().output());

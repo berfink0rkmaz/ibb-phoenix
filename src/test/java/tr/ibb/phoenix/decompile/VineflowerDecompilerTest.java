@@ -15,7 +15,7 @@ class VineflowerDecompilerTest {
     @Test
     void decompilesSimpleJarIntoMavenSourceLayout(@TempDir Path outputDirectory) {
         DecompilationResult result = decompiler.decompile(
-                Path.of("fixtures/boot/fixture-simple.jar"), outputDirectory);
+                DecompilationInput.of(Path.of("fixtures/boot/fixture-simple.jar")), outputDirectory);
 
         assertEquals("Vineflower", result.decompilerName());
         assertEquals(DecompilationStatus.SUCCESS, result.status());
@@ -29,7 +29,7 @@ class VineflowerDecompilerTest {
     @Test
     void reportsMissingInputAsFailedResult() {
         DecompilationResult result = decompiler.decompile(
-                Path.of("fixtures/simple/missing.jar"),
+                DecompilationInput.of(Path.of("fixtures/simple/missing.jar")),
                 Path.of("target/vineflower-output"));
 
         assertEquals(DecompilationStatus.FAILED, result.status());

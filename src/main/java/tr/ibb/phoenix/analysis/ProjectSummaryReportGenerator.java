@@ -3,6 +3,7 @@ package tr.ibb.phoenix.analysis;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import org.springframework.stereotype.Component;
+import tr.ibb.phoenix.archive.ApplicationClassEntry;
 import tr.ibb.phoenix.decompile.DecompilationError;
 import tr.ibb.phoenix.decompile.DecompilationResult;
 
@@ -11,7 +12,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.stream.Collectors;
 
 /** Creates the final report from analysis, decompilation and Maven results. */
@@ -41,6 +44,11 @@ public class ProjectSummaryReportGenerator {
         List<String> classesNotCompiled = new ArrayList<>();
         List<String> classesWithoutSource = new ArrayList<>();
         for (ClassFileInfo classInfo : analysis.classes()) {
+            // Only classes a developer counts: Foo$1, package-info and module-info are part of
+            // other files, so counting them would inflate both totals.
+            if (!ApplicationClassEntry.isTopLevelClassName(classInfo.className())) {
+                continue;
+            }
             String sourceFile = sourceFileOf(classInfo.className());
             boolean sourceExists = Files.isRegularFile(normalizedRoot.resolve(sourceFile));
             boolean errorFree;
@@ -90,9 +98,18 @@ public class ProjectSummaryReportGenerator {
             manualActions.add(new ManualReviewItem(library,
                     "Artifactory'de bulunamadı; lib/ içindeki JAR'ı doğrulayın veya depoya ekleyin."));
         }
-        for (String library : unverified) {
-            manualActions.add(new ManualReviewItem(library,
-                    "Depo durumu doğrulanamadı; koordinatları ve depo erişimini kontrol edin."));
+        Map<String, String> unverifiedReasons = new TreeMap<>();
+        for (LibraryCatalogEntry library : analysis.libraryCatalog()) {
+            if (library.artifactPresence() == ArtifactPresence.UNKNOWN) {
+                unverifiedReasons.putIfAbsent(libraryLabel(library), unverifiedReason(library));
+            }
+        }
+        unverifiedReasons.forEach((library, reason) -> manualActions.add(new ManualReviewItem(library, reason)));
+        List<String> skippedVersioned = analysis.jarContents().skippedVersionedClasses();
+        if (!skippedVersioned.isEmpty()) {
+            manualActions.add(new ManualReviewItem("META-INF/versions",
+                    skippedVersioned.size() + " sınıf kopyası belirli Java sürümlerine özel olduğu için"
+                            + " projeye alınmadı; gerekirse elle ekleyin."));
         }
         if (!build.successful() && build.compilationErrors().isEmpty()) {
             manualActions.add(new ManualReviewItem("Maven derlemesi",
@@ -103,7 +120,7 @@ public class ProjectSummaryReportGenerator {
                     "Kaynak dosya üretilemedi; decompile hatalarını kontrol edin."));
         }
 
-        int totalClasses = analysis.jarContents().classFiles().size();
+        int totalClasses = compiledClassNames.size() + classesNotCompiled.size();
         return new ProjectSummaryReport(
                 totalClasses,
                 compiledClassNames.size(),
@@ -135,6 +152,25 @@ public class ProjectSummaryReportGenerator {
         return libraryIssues == 0
                 ? classes
                 : classes + " Ayrıca " + libraryIssues + " kütüphane elle incelenmeli.";
+    }
+
+    /**
+     * Separates a library that was never looked up (no Maven coordinate or version) from one the
+     * repository was asked about but did not answer clearly (network error, timeout, 401, 500).
+     */
+    static String unverifiedReason(LibraryCatalogEntry library) {
+        if (library.checkedUrls().isEmpty()) {
+            if (library.gav() == null) {
+                return "Maven koordinatı bulunamadı; depoda aranamadı. groupId ve artifactId'yi elle belirleyin.";
+            }
+            if (library.version() == null || library.version().isBlank()) {
+                return "Sürümü bilinmediği için depoda aranamadı; sürümü elle belirleyin.";
+            }
+            return "Depoda aranamadı; koordinatları kontrol edin.";
+        }
+        String cause = library.detail() == null || library.detail().isBlank()
+                ? "neden bilinmiyor" : library.detail();
+        return "Depodan net cevap alınamadı (" + cause + "); depo erişimini kontrol edin.";
     }
 
     /** Inner classes such as Outer$Inner live in Outer.java. */

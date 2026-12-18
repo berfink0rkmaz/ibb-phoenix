@@ -5,6 +5,7 @@ import org.benf.cfr.reader.api.OutputSinkFactory;
 import org.benf.cfr.reader.api.SinkReturns;
 import org.springframework.stereotype.Component;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -15,6 +16,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Decompiles JAR classes with CFR and records per-class output or errors.
@@ -27,11 +29,13 @@ public class CfrDecompiler implements Decompiler {
     }
 
     @Override
-    public DecompilationResult decompile(Path inputJar, Path outputDirectory) {
+    public DecompilationResult decompile(DecompilationInput input, Path outputDirectory) {
+        Path inputJar = input == null ? null : input.classesJar();
+        String sourceName = input == null ? "" : input.sourceName();
         if (inputJar == null || !Files.isRegularFile(inputJar)) {
             return failed(
                     DecompilationErrorType.INVALID_ARCHIVE,
-                    inputJar == null ? "" : inputJar.toString(),
+                    sourceName,
                     "Input JAR does not exist or is not a regular file");
         }
         if (outputDirectory == null) {
@@ -45,13 +49,13 @@ public class CfrDecompiler implements Decompiler {
             if (!ExpectedSources.containsClassFiles(inputJar)) {
                 return failed(
                         DecompilationErrorType.INVALID_ARCHIVE,
-                        inputJar.toString(),
+                        sourceName,
                         "Input JAR contains no class files");
             }
         } catch (IOException exception) {
             return failed(
                     DecompilationErrorType.INVALID_ARCHIVE,
-                    inputJar.toString(),
+                    sourceName,
                     exception.getMessage());
         }
 
@@ -72,12 +76,13 @@ public class CfrDecompiler implements Decompiler {
         Set<String> generatedFiles = new LinkedHashSet<>();
         try {
             CfrDriver driver = new CfrDriver.Builder()
+                    .withOptions(options(input))
                     .withOutputSink(sinkFactory)
                     .build();
             driver.analyse(List.of(inputJar.toAbsolutePath().toString()));
         } catch (RuntimeException exception) {
             errors.add(new DecompilationError(
-                    inputJar.toString(),
+                    sourceName,
                     DecompilationErrorType.ENGINE,
                     messageOf(exception)));
         }
@@ -120,14 +125,14 @@ public class CfrDecompiler implements Decompiler {
             }
         } catch (IOException exception) {
             errors.add(new DecompilationError(
-                    inputJar.toString(),
+                    sourceName,
                     DecompilationErrorType.INVALID_ARCHIVE,
                     messageOf(exception)));
         }
 
         if (generatedFiles.isEmpty() && errors.isEmpty()) {
             errors.add(new DecompilationError(
-                    inputJar.toString(),
+                    sourceName,
                     DecompilationErrorType.ENGINE,
                     "CFR did not produce any Java source files"));
         }
@@ -162,6 +167,16 @@ public class CfrDecompiler implements Decompiler {
             throw new IOException("CFR returned an unsafe source path");
         }
         return target;
+    }
+
+    /** Libraries are given as CFR's extra class path: used to resolve types, not decompiled. */
+    private static Map<String, String> options(DecompilationInput input) {
+        if (input.libraries().isEmpty()) {
+            return Map.of();
+        }
+        return Map.of("extraclasspath", input.libraries().stream()
+                .map(library -> library.toAbsolutePath().toString())
+                .collect(Collectors.joining(File.pathSeparator)));
     }
 
     private static DecompilationResult failed(

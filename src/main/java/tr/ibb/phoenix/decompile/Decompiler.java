@@ -1,6 +1,5 @@
 package tr.ibb.phoenix.decompile;
 
-import java.io.IOException;
 import java.nio.file.Path;
 
 /**
@@ -13,10 +12,11 @@ public interface Decompiler {
     String getName();
 
     /**
-     * Decompiles classes from {@code inputJar} into {@code outputDirectory}.
+     * Decompiles the classes of {@code input} into {@code outputDirectory}/src/main/java. The
+     * input's libraries are only used to resolve types. Problems are reported in the result,
+     * never thrown.
      *
      * @return per-class success or failure details
-     * @throws IOException when the input or output cannot be accessed
      */
-    DecompilationResult decompile(Path inputJar, Path outputDirectory) throws IOException;
+    DecompilationResult decompile(DecompilationInput input, Path outputDirectory);
 }

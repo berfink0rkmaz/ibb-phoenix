@@ -3,6 +3,7 @@ package tr.ibb.phoenix.analysis;
 import org.springframework.stereotype.Component;
 import tr.ibb.phoenix.archive.JarResourceExtractor;
 import tr.ibb.phoenix.decompile.DecompilationResult;
+import tr.ibb.phoenix.decompile.DecompilationWorkspace;
 import tr.ibb.phoenix.decompile.DecompilerSelector;
 
 import java.io.IOException;
@@ -54,8 +55,13 @@ public class RecoveredProjectGenerator {
         Files.createDirectories(projectRoot.resolve("lib"));
 
         JarAnalysisReport report = analysisService.analyze(inputJar);
-        DecompilationResult decompilation = decompilerSelector.getSelectedDecompiler()
-                .decompile(inputJar, projectRoot);
+        // The decompiler sees only the application classes; the JAR's libraries are passed as
+        // references. The workspace's temporary files are deleted when the block ends.
+        DecompilationResult decompilation;
+        try (DecompilationWorkspace workspace = DecompilationWorkspace.prepare(inputJar)) {
+            decompilation = decompilerSelector.getSelectedDecompiler()
+                    .decompile(workspace.input(), projectRoot);
+        }
         report = report.withDecompilationErrors(decompilation.errors());
         List<String> copiedResources = resourceExtractor.copyResources(inputJar, projectRoot);
         ProjectDescriptor descriptor = descriptorGenerator.generate(inputJar, report, projectRoot);

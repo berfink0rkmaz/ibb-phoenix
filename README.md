@@ -230,7 +230,8 @@ cümlelik bir sonuç vardır. Bu cümle derlemenin nasıl bittiğine göre deği
 Derleme hatayla bittiğinde javac genellikle hiçbir `.class` dosyası yazmaz. Bu yüzden
 araç o durumda `.class` dosyalarına değil derleme hatalarına bakar: kaynak dosyası
 üretilmiş ve hakkında hata bildirilmemiş sınıflar "derleme hatası yok" sayılır.
-İç sınıflar (`Dis$Ic`) kendi dış sınıflarının dosyasına bağlanır. Bir derleme hatası
+Sayımda yalnızca üst düzey sınıflar sayılır: iç sınıflar (`Dis$Ic`) kendi dış
+sınıflarının dosyasının parçasıdır, `package-info` ve `module-info` da sayılmaz. Bir derleme hatası
 projedeki bir dosyaya bağlanamazsa araç tahmin yapmaz ve "hiçbir sınıf
 doğrulanamadı" der; o hata yine de "Elle incelenmesi gerekenler" altında listelenir.
 
@@ -273,6 +274,15 @@ Sonuç üç durumdan biridir ve projeye etkisi farklıdır:
 
 "Belirsiz" ile "bulunamadı" bilerek ayrı tutulur: depoya ulaşılamaması, kütüphanenin
 depoda olmadığı anlamına gelmez.
+
+"Belirsiz" iki farklı nedenden olabilir. `summary-report.md`'nin "Elle incelenmesi
+gerekenler" bölümü hangisi olduğunu yazar:
+
+| Mesaj | Anlamı | Ne yapılmalı |
+|---|---|---|
+| `Maven koordinatı bulunamadı; depoda aranamadı.` | JAR'da `pom.properties` yok ve paket tablosunda karşılığı yok; depoya **hiç istek atılmadı**. Örnek: `tomcat-embed-core`, `spring-jcl`. | `groupId` ve `artifactId`'yi elle belirle. |
+| `Sürümü bilinmediği için depoda aranamadı` | Kütüphane yalnızca paket adından tanındı, sürümü yok. | Sürümü elle belirle. |
+| `Depodan net cevap alınamadı (neden)` | Depoya istek atıldı ama `200` veya `404` dönmedi (bağlantı hatası, zaman aşımı, `401` vb.). | Ağ, VPN ve depo yetkisini kontrol et. |
 
 ### 2. Üretilen projenin derlenmesi (`settings.xml`)
 
@@ -359,10 +369,19 @@ Ayarlar komut satırında `--ad=değer` biçiminde verilir. Sunucu modunda da ay
   `groupId` boş bırakılır, ad ve sürüm manifest'ten veya dosya adından alınır.
 - **Spring Boot fat JAR'larını açar:** `BOOT-INF/lib` ve `WEB-INF/lib` altındaki
   kütüphaneleri bulur ve her birinin Maven bilgisini okur.
+- **Uygulama kodunu Spring Boot'un eklediği koddan ayırır:** Fat JAR'larda yalnızca
+  geliştiricinin sınıfları (`BOOT-INF/classes/`) analiz edilir, decompile edilir ve
+  sayılır; kökteki Spring Boot yükleyici sınıfları (`org/springframework/boot/loader/`)
+  dışarıda kalır. Uygulama klasörü manifest'teki `Spring-Boot-Classes` değerinden
+  okunur; manifest yoksa ya da okunamıyorsa `BOOT-INF/classes/` klasörünün varlığına
+  bakılır. JSON raporunda `jarContents.classFiles` JAR'daki bütün sınıfları,
+  `jarContents.applicationClasses` yalnızca uygulama sınıflarını gösterir.
 - **Paket adından kütüphane bulur:** 17 yaygın paket için tablo kullanır
   (örneğin `org.springframework.web.servlet` → `spring-webmvc`).
-- **Decompile eder:** CFR veya Vineflower ile. Çevrilemeyen sınıfları gizlemez,
-  raporlar.
+- **Decompile eder:** CFR veya Vineflower ile. Decompiler'a yalnızca uygulama
+  sınıfları (iç sınıflar dahil) verilir; `BOOT-INF/lib` ve `WEB-INF/lib` altındaki
+  kütüphaneler decompile edilmez, yalnızca generic tiplerin ve lambda'ların doğru çözülmesi için
+  referans olarak verilir. Çevrilemeyen sınıfları gizlemez, raporlar.
 - **Kaynak dosyaları korur:** `yml`, `properties`, `xml` dosyalarının yanında
   `META-INF/services`, `spring.factories`, `persistence.xml` gibi çalışma zamanı
   dosyalarını da kopyalar. Build sırasında yeniden üretilen `MANIFEST.MF`,
@@ -389,10 +408,12 @@ Bu sınırları bilmek, sonucu doğru yorumlamak için önemlidir:
   hedefini desteklediği için daha eski JAR'larda derleme "release version not
   supported" hatası verir. Gerekirse `pom.xml`'deki `maven.compiler.release` değeri
   elle `8` yapılabilir.
-- **Birden fazla Java sürümü içeren (multi-release) JAR'lar özel olarak ele alınmaz.**
-  `META-INF/versions/<sürüm>/` altındaki sınıflar ayrı bir kaynak klasörüne konmaz:
-  aynı sınıfın yalnızca bir sürümü projeye girer ve `pom.xml`'deki Java sürümü en
-  yüksek sürüme göre belirlenir. Bu tür JAR'larda sonucu elle kontrol et.
+- **Birden fazla Java sürümü içeren (multi-release) JAR'larda yalnızca temel sürüm
+  kurtarılır.** Bir sınıfın hem kökte hem `META-INF/versions/<sürüm>/` altında kopyası
+  varsa kökteki kullanılır; sürüme özel kopyalar projeye alınmaz ve
+  `summary-report.md`'de kaç kopyanın alınmadığı yazılır. Yalnızca sürüm klasöründe
+  olan bir sınıf en düşük sürümden alınır. `pom.xml`'deki Java sürümü temel sınıflara
+  göre belirlenir.
 - **WAR dosyaları desteklenmez.** Araç JAR dosyaları için tasarlandı; `WEB-INF/classes`
   altındaki sınıflar doğru eşleştirilmez.
 - **Maven koordinatı bulunamayan kütüphaneler pom'a girmez.** İçinde
@@ -403,9 +424,6 @@ Bu sınırları bilmek, sonucu doğru yorumlamak için önemlidir:
   sınıflar derlenmez ve raporda listelenir.
 - **Yalnızca paket adından tespit edilen kütüphanelerin sürümü bilinmez.**
   Bunlar raporda görünür ama `pom.xml`'e eklenmez.
-- **Spring Boot yükleyici sınıfları da projeye girer.** Fat JAR'ların kökündeki
-  `org.springframework.boot.loader` sınıfları uygulama kodu olmasa da decompile edilir
-  ve sınıf sayısına dahil edilir.
 - **Artifactory kimlik doğrulaması desteklenmez.** Depo kullanıcı adı/şifre isterse
   doğrulama "belirsiz" sonuç verir ve üretilen `settings.xml`'e `<servers>`
   bölümünün elle eklenmesi gerekir.
@@ -446,8 +464,10 @@ mvn verify -Dphoenix.it=true
 
 Bu test her proje için boş bir geçici Maven deposu kullanır ve depo olarak Maven
 Central'ı kullanır; yani Artifactory erişimini değil, akışın kendisini doğrular.
-`fixture-simple.jar`'ın tamamen derlenmesi beklenir. Diğer iki JAR derlenemezse
-raporun bunu ve elle incelenecek maddeleri listelemesi kontrol edilir.
+`fixture-simple.jar`'ın tamamen derlenmesi beklenir. Üç JAR için de raporun sınıf
+sayısının yalnızca üst düzey uygulama sınıflarından oluştuğu kontrol edilir. Diğer
+iki JAR derlenemezse raporun bunu ve elle incelenecek maddeleri listelemesi
+kontrol edilir.
 
 ### Kaynak kod yapısı
 
@@ -469,6 +489,14 @@ src/main/java/tr/ibb/phoenix/
 - `LibraryCatalogService` iç JAR'ları tarar (`NestedJarLibraryScanner`), paket adlarını
   koordinata eşler (`KnownLibraryCoordinateMapper`), Artifactory'de doğrular
   (`MavenArtifactRepositoryVerifier`) ve sonuçları birleştirir (`LibraryListMerger`).
+- `ApplicationClassLocator`, JAR'daki hangi sınıfların uygulamaya ait olduğuna karar
+  veren tek yerdir (Spring Boot yükleyicisi ve multi-release kopyaları dışarıda kalır).
+  `JarInspector`, `JarClassAnalyzer` ve decompile girdisi bu kararı kullanır.
+- `DecompilationWorkspace`, decompiler için geçici bir klasör hazırlar: yalnızca
+  uygulama sınıflarını içeren bir mini-JAR ve referans olarak `BOOT-INF/lib` ile
+  `WEB-INF/lib` kütüphaneleri. Klasör, hata olsa bile iş bitince
+  (`try-with-resources`) silinir. Decompile hatalarında geçici yol yerine orijinal
+  JAR'ın adı görünür.
 - CFR ve Vineflower adaptörleri (`CfrDecompiler`, `VineflowerDecompiler`) yalnızca
   motora özel çeviri işini yapar. "JAR'da sınıf var mı?" ve "hangi `.java` dosyaları
   çıkmalıydı?" gibi motordan bağımsız kontroller ortak `ExpectedSources` sınıfındadır;
@@ -489,7 +517,7 @@ src/main/java/tr/ibb/phoenix/
 |---|---|
 | `fixture-simple.jar` | 6 sınıflık, bağımlılıksız Java 8 kütüphanesi. Kaynakları `fixtures/simple/src`. |
 | `fixture-obfuscated.jar` | Aynı kütüphanenin ProGuard ile karıştırılmış hali. Ayarları `fixtures/simple/proguard`. |
-| `fixture-boot.jar` | 3 endpoint'li Spring Boot 2.7 uygulaması (fat JAR). Kaynakları `fixtures/boot/src`. |
+| `fixture-boot.jar` | 3 endpoint'li Spring Boot 2.7 uygulaması (fat JAR). Kaynakları `fixtures/boot/src`. JAR'da 70 sınıf vardır ama yalnızca 2'si uygulamaya aittir; geri kalan 68'i Spring Boot yükleyicisidir ve projeye alınmaz. Beklenen sonuç `Compiled classes: 2/2`. |
 
 Simple JAR'ı yeniden üretmek için (proje kökünde):
 

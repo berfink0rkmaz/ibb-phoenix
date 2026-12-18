@@ -11,6 +11,7 @@ import tr.ibb.phoenix.archive.NestedJarLibraryScanner;
 import tr.ibb.phoenix.decompile.CfrDecompiler;
 import tr.ibb.phoenix.decompile.DecompilationError;
 import tr.ibb.phoenix.decompile.DecompilationErrorType;
+import tr.ibb.phoenix.decompile.DecompilationInput;
 import tr.ibb.phoenix.decompile.DecompilationResult;
 import tr.ibb.phoenix.decompile.Decompiler;
 import tr.ibb.phoenix.decompile.DecompilerSelector;
@@ -54,7 +55,7 @@ class RecoveredProjectGeneratorTest {
             }
 
             @Override
-            public DecompilationResult decompile(Path inputJar, Path outputDirectory) {
+            public DecompilationResult decompile(DecompilationInput input, Path outputDirectory) {
                 return DecompilationResult.partialSuccess(
                         getName(),
                         List.of("src/main/java/example/Translated.java"),

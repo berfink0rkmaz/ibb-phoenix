@@ -5,6 +5,7 @@ import org.jetbrains.java.decompiler.main.extern.IFernflowerLogger;
 import org.jetbrains.java.decompiler.main.extern.IFernflowerPreferences;
 import org.springframework.stereotype.Component;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -24,10 +25,12 @@ public class VineflowerDecompiler implements Decompiler {
     }
 
     @Override
-    public DecompilationResult decompile(Path inputJar, Path outputDirectory) {
+    public DecompilationResult decompile(DecompilationInput input, Path outputDirectory) {
+        Path inputJar = input == null ? null : input.classesJar();
+        String sourceName = input == null ? "" : input.sourceName();
         if (inputJar == null || !Files.isRegularFile(inputJar)) {
             return failed(DecompilationErrorType.INVALID_ARCHIVE,
-                    inputJar == null ? "" : inputJar.toString(),
+                    sourceName,
                     "Input JAR does not exist or is not a regular file");
         }
         if (outputDirectory == null) {
@@ -38,11 +41,11 @@ public class VineflowerDecompiler implements Decompiler {
         try {
             if (!ExpectedSources.containsClassFiles(inputJar)) {
                 return failed(DecompilationErrorType.INVALID_ARCHIVE,
-                        inputJar.toString(), "Input JAR contains no class files");
+                        sourceName, "Input JAR contains no class files");
             }
         } catch (IOException exception) {
             return failed(DecompilationErrorType.INVALID_ARCHIVE,
-                    inputJar.toString(), messageOf(exception));
+                    sourceName, messageOf(exception));
         }
 
         Path outputRoot = outputDirectory.toAbsolutePath().normalize()
@@ -59,13 +62,17 @@ public class VineflowerDecompiler implements Decompiler {
         try {
             org.jetbrains.java.decompiler.api.Decompiler.builder()
                     .inputs(inputJar.toAbsolutePath().toFile())
+                    // Libraries only resolve types used by the classes; they are not decompiled.
+                    .libraries(input.libraries().stream()
+                            .map(library -> library.toAbsolutePath().toFile())
+                            .toArray(File[]::new))
                     .output(new DirectoryResultSaver(outputRoot.toFile()))
                     .logger(logger)
                     .option(IFernflowerPreferences.SKIP_EXTRA_FILES, true)
                     .build()
                     .decompile();
         } catch (RuntimeException exception) {
-            errors.add(new DecompilationError(inputJar.toString(),
+            errors.add(new DecompilationError(sourceName,
                     DecompilationErrorType.ENGINE, messageOf(exception)));
         }
         errors.addAll(logger.errors);
@@ -74,7 +81,7 @@ public class VineflowerDecompiler implements Decompiler {
         try {
             expected = ExpectedSources.expectedSourceFiles(inputJar);
         } catch (IOException exception) {
-            errors.add(new DecompilationError(inputJar.toString(),
+            errors.add(new DecompilationError(sourceName,
                     DecompilationErrorType.INVALID_ARCHIVE, messageOf(exception)));
             return DecompilationResult.failed(getName(), errors);
         }
@@ -105,7 +112,7 @@ public class VineflowerDecompiler implements Decompiler {
         }
 
         if (generated.isEmpty() && errors.isEmpty()) {
-            errors.add(new DecompilationError(inputJar.toString(),
+            errors.add(new DecompilationError(sourceName,
                     DecompilationErrorType.ENGINE,
                     "Vineflower did not produce any Java source files"));
         }

@@ -28,7 +28,7 @@ public class JarInspector {
                 .enable(SerializationFeature.INDENT_OUTPUT);
     }
 
-    /** Separates archive entries into classes, resources and META-INF files. */
+    /** Separates archive entries into classes, resources and META-INF files, and finds the application classes. */
     public JarContents inspect(Path jarPath) throws IOException {
         Objects.requireNonNull(jarPath, "jarPath must not be null");
         if (!Files.isRegularFile(jarPath)) {
@@ -38,8 +38,10 @@ public class JarInspector {
         List<String> classFiles = new ArrayList<>();
         List<String> resourceFiles = new ArrayList<>();
         List<String> metaInfEntries = new ArrayList<>();
+        ApplicationClassLocator.Result application;
 
         try (JarFile jarFile = new JarFile(jarPath.toFile())) {
+            application = ApplicationClassLocator.locate(jarFile);
             Enumeration<JarEntry> entries = jarFile.entries();
             while (entries.hasMoreElements()) {
                 JarEntry entry = entries.nextElement();
@@ -66,7 +68,9 @@ public class JarInspector {
                 jarPath.getFileName().toString(),
                 classFiles,
                 resourceFiles,
-                metaInfEntries);
+                metaInfEntries,
+                application.classes(),
+                application.skippedVersionedEntries());
     }
 
     /** Returns the inventory as readable JSON. */

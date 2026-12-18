@@ -41,7 +41,7 @@ class ProjectSummaryReportGeneratorTest {
         JarAnalysisReport analysis = new JarAnalysisReport(
                 new JarContents("fixture.jar",
                         List.of("example/A.class", "example/B.class", "example/C.class"),
-                        List.of(), List.of()),
+                        List.of(), List.of(), List.of(), List.of()),
                 classInfos,
                 List.of(),
                 new JarMetadata("fixture.jar", null, null, null, null, Map.of()),
@@ -106,8 +106,9 @@ class ProjectSummaryReportGeneratorTest {
                 DecompilationResult.success("CFR", List.of("src/main/java/example/A.java")),
                 new MavenBuildResult(MavenBuildStatus.SUCCESS, 0, 10, "BUILD SUCCESS"));
 
-        assertEquals(2, summary.compiledClasses());
-        assertEquals("2 sınıf bulundu; 2 tanesi derlendi.", summary.compilationSummary());
+        // A$1 is part of A.java, so only A is counted.
+        assertEquals(1, summary.compiledClasses());
+        assertEquals("1 sınıf bulundu; 1 tanesi derlendi.", summary.compilationSummary());
     }
 
     @Test
@@ -171,12 +172,43 @@ class ProjectSummaryReportGeneratorTest {
                 summary.compilationSummary());
     }
 
+    @Test
+    void explainsWhetherAnUnverifiedLibraryWasLookedUp() throws Exception {
+        LibraryCatalogEntry noCoordinate = new LibraryCatalogEntry(
+                null, null, "9.0.83", List.of("BOOT-INF/lib/tomcat-embed-core-9.0.83.jar"),
+                List.of("org.apache.catalina"), ArtifactPresence.UNKNOWN, List.of(), "Maven koordinatı çözülemedi");
+        LibraryCatalogEntry noVersion = new LibraryCatalogEntry(
+                "org.slf4j", "slf4j-api", null, List.of(),
+                List.of("org.slf4j"), ArtifactPresence.UNKNOWN, List.of(), null);
+        LibraryCatalogEntry noAnswer = new LibraryCatalogEntry(
+                "com.example", "private-lib", "1.0", List.of("BOOT-INF/lib/private-lib-1.0.jar"),
+                List.of(), ArtifactPresence.UNKNOWN, List.of("http://repo/private-lib-1.0.jar"),
+                "Artifactory HTTP status 401");
+        JarAnalysisReport analysis = new JarAnalysisReport(
+                new JarContents("fixture.jar", List.of(), List.of(), List.of(), List.of(), List.of()),
+                List.of(), List.of(),
+                new JarMetadata("fixture.jar", null, null, null, null, Map.of()),
+                List.of(noCoordinate, noVersion, noAnswer), List.of(), List.of());
+
+        ProjectSummaryReport summary = new ProjectSummaryReportGenerator().generate(
+                temporaryDirectory, analysis, DecompilationResult.success("CFR", List.of()),
+                new MavenBuildResult(MavenBuildStatus.SUCCESS, 0, 10, "BUILD SUCCESS"));
+
+        Map<String, String> reasons = summary.manualActions().stream()
+                .collect(java.util.stream.Collectors.toMap(ManualReviewItem::item, ManualReviewItem::reason));
+        assertTrue(reasons.get("BOOT-INF/lib/tomcat-embed-core-9.0.83.jar")
+                .startsWith("Maven koordinatı bulunamadı; depoda aranamadı."));
+        assertTrue(reasons.get("org.slf4j:slf4j-api").startsWith("Sürümü bilinmediği için depoda aranamadı"));
+        assertEquals("Depodan net cevap alınamadı (Artifactory HTTP status 401); depo erişimini kontrol edin.",
+                reasons.get("com.example:private-lib:1.0"));
+    }
+
     private static JarAnalysisReport analysis(String... classNames) {
         List<ClassFileInfo> infos = java.util.Arrays.stream(classNames).map(name -> classInfo(name)).toList();
         List<String> entries = java.util.Arrays.stream(classNames)
                 .map(name -> name.replace('.', '/') + ".class").toList();
         return new JarAnalysisReport(
-                new JarContents("fixture.jar", entries, List.of(), List.of()),
+                new JarContents("fixture.jar", entries, List.of(), List.of(), List.of(), List.of()),
                 infos, List.of(),
                 new JarMetadata("fixture.jar", null, null, null, null, Map.of()),
                 List.of(), List.of(), List.of());

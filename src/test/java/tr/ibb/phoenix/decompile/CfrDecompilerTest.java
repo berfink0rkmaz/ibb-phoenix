@@ -21,7 +21,7 @@ class CfrDecompilerTest {
     @Test
     void decompilesSimpleJarIntoMavenSourceLayout(@TempDir Path outputDirectory) {
         DecompilationResult result = decompiler.decompile(
-                Path.of("fixtures/boot/fixture-simple.jar"),
+                DecompilationInput.of(Path.of("fixtures/boot/fixture-simple.jar")),
                 outputDirectory);
 
         assertEquals("CFR", result.decompilerName());
@@ -40,7 +40,7 @@ class CfrDecompilerTest {
         createJarWithBrokenClass(inputJar);
 
         DecompilationResult result = decompiler.decompile(
-                inputJar,
+                DecompilationInput.of(inputJar),
                 tempDir.resolve("output"));
 
         assertEquals(DecompilationStatus.PARTIAL_SUCCESS, result.status());
@@ -76,7 +76,7 @@ class CfrDecompilerTest {
     @Test
     void reportsMissingInputAsFailedResult() {
         DecompilationResult result = decompiler.decompile(
-                Path.of("fixtures/simple/missing.jar"),
+                DecompilationInput.of(Path.of("fixtures/simple/missing.jar")),
                 Path.of("target/cfr-output"));
 
         assertEquals(DecompilationStatus.FAILED, result.status());
