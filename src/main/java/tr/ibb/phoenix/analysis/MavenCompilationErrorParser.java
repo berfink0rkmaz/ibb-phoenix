@@ -1,8 +1,11 @@
 package tr.ibb.phoenix.analysis;
 
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -14,42 +17,78 @@ final class MavenCompilationErrorParser {
 
     private MavenCompilationErrorParser() { }
 
+    /**
+     * Maven prints every compiler error twice: once under "COMPILATION ERROR" and once in the
+     * "Failed to execute goal" summary, where detail lines such as "symbol: class Entry" follow.
+     * Errors are therefore merged by file, line, column and message, and detail lines are added
+     * only to the error they directly follow.
+     */
     static List<MavenCompilationError> parse(String output, Path projectRoot) {
-        Path normalizedRoot = projectRoot.toAbsolutePath().normalize();
+        Path realRoot = realPath(projectRoot);
         List<MavenCompilationError> errors = new ArrayList<>();
-        String[] lines = output.split("\\R");
-        for (String line : lines) {
+        Map<String, Integer> indexByLocation = new HashMap<>();
+        int current = -1;
+        for (String line : output.split("\\R")) {
             Matcher diagnostic = DIAGNOSTIC.matcher(line);
             if (diagnostic.matches()) {
-                errors.add(new MavenCompilationError(
-                        displayPath(diagnostic.group(1), normalizedRoot),
-                        Integer.parseInt(diagnostic.group(2)),
-                        diagnostic.group(3) == null ? null : Integer.parseInt(diagnostic.group(3)),
-                        diagnostic.group(4).trim()));
+                String file = displayPath(diagnostic.group(1), realRoot);
+                int lineNumber = Integer.parseInt(diagnostic.group(2));
+                Integer column = diagnostic.group(3) == null ? null : Integer.parseInt(diagnostic.group(3));
+                String message = diagnostic.group(4).trim();
+                String key = file + ":" + lineNumber + ":" + column + ":" + message;
+                Integer existing = indexByLocation.get(key);
+                if (existing == null) {
+                    errors.add(new MavenCompilationError(file, lineNumber, column, message));
+                    current = errors.size() - 1;
+                    indexByLocation.put(key, current);
+                } else {
+                    current = existing;
+                }
                 continue;
             }
 
             Matcher detail = DETAIL.matcher(line);
-            if (detail.matches() && !errors.isEmpty()) {
+            if (detail.matches() && current >= 0) {
                 String text = detail.group(1).trim();
-                if (!text.isEmpty()) {
-                    int lastIndex = errors.size() - 1;
-                    MavenCompilationError previous = errors.get(lastIndex);
-                    errors.set(lastIndex, new MavenCompilationError(
+                MavenCompilationError previous = errors.get(current);
+                if (!text.isEmpty() && !previous.message().contains(text)) {
+                    errors.set(current, new MavenCompilationError(
                             previous.file(), previous.line(), previous.column(),
                             previous.message().isEmpty() ? text : previous.message() + "; " + text));
                 }
+                continue;
             }
+
+            // Any other line ends the current error, so later Maven messages are not attached to it.
+            current = -1;
         }
         return List.copyOf(errors);
     }
 
-    private static String displayPath(String sourcePath, Path projectRoot) {
+    /** Shortens paths inside the project to "src/main/java/...", always with '/' separators. */
+    private static String displayPath(String sourcePath, Path realRoot) {
         Path source = Path.of(sourcePath);
-        source = (source.isAbsolute() ? source : projectRoot.resolve(source)).normalize();
-        if (source.startsWith(projectRoot)) {
-            return projectRoot.relativize(source).toString().replace('\\', '/');
+        source = realPath(source.isAbsolute() ? source : realRoot.resolve(source));
+        if (source.startsWith(realRoot)) {
+            return realRoot.relativize(source).toString().replace('\\', '/');
         }
         return source.toString();
+    }
+
+    /**
+     * Resolves symbolic links (on macOS /tmp is /private/tmp) so paths written by Maven and the
+     * project path compare equal. A missing file keeps its name under its parent's real path.
+     */
+    static Path realPath(Path path) {
+        Path absolute = path.toAbsolutePath().normalize();
+        try {
+            return absolute.toRealPath();
+        } catch (IOException missing) {
+            Path parent = absolute.getParent();
+            if (parent != null) {
+                return realPath(parent).resolve(absolute.getFileName());
+            }
+            return absolute;
+        }
     }
 }

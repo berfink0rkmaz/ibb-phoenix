@@ -224,13 +224,18 @@ cümlelik bir sonuç vardır. Bu cümle derlemenin nasıl bittiğine göre deği
 | Derleme | Özet cümlesi (örnek) |
 |---|---|
 | Başarılı | **6 sınıf bulundu; 6 tanesi derlendi.** |
-| Hatayla bitti | **6 sınıf bulundu; 5 tanesi derleme hatası vermedi, 1 tanesi elle düzeltilmeli.** |
+| Hatayla bitti | **6 sınıf bulundu: 5 sınıfta derleme hatası yok, 1 sınıf elle düzeltilmeli.** |
 | Hiç tamamlanmadı (zaman aşımı, Maven bulunamadı, bağımlılık indirilemedi) | **6 sınıf bulundu; derleme tamamlanamadığı için (TIMED_OUT) hiçbir sınıf doğrulanamadı.** |
 
 Derleme hatayla bittiğinde javac genellikle hiçbir `.class` dosyası yazmaz. Bu yüzden
 araç o durumda `.class` dosyalarına değil derleme hatalarına bakar: kaynak dosyası
-üretilmiş ve hakkında hata bildirilmemiş sınıflar "derleme hatası vermedi" sayılır.
-İç sınıflar (`Dis$Ic`) kendi dış sınıflarının dosyasına bağlanır.
+üretilmiş ve hakkında hata bildirilmemiş sınıflar "derleme hatası yok" sayılır.
+İç sınıflar (`Dis$Ic`) kendi dış sınıflarının dosyasına bağlanır. Bir derleme hatası
+projedeki bir dosyaya bağlanamazsa araç tahmin yapmaz ve "hiçbir sınıf
+doğrulanamadı" der; o hata yine de "Elle incelenmesi gerekenler" altında listelenir.
+
+Artifactory'de bulunamayan ya da durumu doğrulanamayan kütüphane varsa cümlenin
+sonuna "Ayrıca 5 kütüphane elle incelenmeli." gibi bir ek gelir.
 
 Cümlenin altında şunlar listelenir:
 

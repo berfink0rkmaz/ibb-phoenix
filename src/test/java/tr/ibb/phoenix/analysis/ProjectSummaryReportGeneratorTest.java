@@ -80,7 +80,8 @@ class ProjectSummaryReportGeneratorTest {
         assertTrue(summary.manualActions().stream()
                 .noneMatch(item -> item.item().equals("example.A")), "A has no error and needs no review");
         assertTrue(Files.readString(project.resolve("summary-report.md"))
-                .contains("3 sınıf bulundu; 1 tanesi derleme hatası vermedi, 2 tanesi elle düzeltilmeli."));
+                .contains("3 sınıf bulundu: 1 sınıfta derleme hatası yok, 2 sınıf elle düzeltilmeli."
+                        + " Ayrıca 2 kütüphane elle incelenmeli."));
         JsonNode json = new ObjectMapper().readTree(project.resolve("summary-report.json").toFile());
         assertEquals(3, json.path("totalClasses").asInt());
         assertEquals(1, json.path("compiledClasses").asInt());
@@ -125,6 +126,49 @@ class ProjectSummaryReportGeneratorTest {
                 summary.compilationSummary());
         assertTrue(summary.manualActions().stream()
                 .anyMatch(item -> item.item().equals("Maven derlemesi")));
+    }
+
+    @Test
+    void doesNotCallClassesErrorFreeWhenAnErrorPathCannotBeMatched() throws Exception {
+        Path project = temporaryDirectory.resolve("unmatched");
+        Path sources = Files.createDirectories(project.resolve("src/main/java/example"));
+        Files.createFile(sources.resolve("A.java"));
+        // An absolute path means the error could not be placed inside the project.
+        String outsidePath = temporaryDirectory.resolve("elsewhere/src/main/java/example/A.java")
+                .toAbsolutePath().toString();
+        MavenCompilationError outside = new MavenCompilationError(outsidePath, 3, 1, "cannot find symbol");
+
+        ProjectSummaryReport summary = new ProjectSummaryReportGenerator().generate(
+                project, analysis("example.A"),
+                DecompilationResult.success("CFR", List.of("src/main/java/example/A.java")),
+                new MavenBuildResult(MavenBuildStatus.FAILED, 1, 10, "BUILD FAILURE", List.of(outside)));
+
+        assertEquals(0, summary.compiledClasses());
+        assertEquals("1 sınıf bulundu; derleme tamamlanamadığı için (FAILED) hiçbir sınıf doğrulanamadı.",
+                summary.compilationSummary());
+        assertTrue(summary.manualActions().stream()
+                .anyMatch(item -> item.item().startsWith(outsidePath + ":3")),
+                "the unmatched error must still be listed for manual review");
+    }
+
+    @Test
+    void keepsLocatedErrorsWhenAnotherErrorIsInsideTheProjectButOutsideTheSources() throws Exception {
+        Path project = temporaryDirectory.resolve("generated");
+        Path sources = Files.createDirectories(project.resolve("src/main/java/example"));
+        Files.createFile(sources.resolve("A.java"));
+        Files.createFile(sources.resolve("B.java"));
+        List<MavenCompilationError> errors = List.of(
+                new MavenCompilationError("src/main/java/example/B.java", 5, 9, "incompatible types"),
+                new MavenCompilationError("target/generated-sources/example/Gen.java", 1, 1, "error"));
+
+        ProjectSummaryReport summary = new ProjectSummaryReportGenerator().generate(
+                project, analysis("example.A", "example.B"),
+                DecompilationResult.success("CFR", List.of()),
+                new MavenBuildResult(MavenBuildStatus.FAILED, 1, 10, "BUILD FAILURE", errors));
+
+        assertEquals(List.of("example.A"), summary.compiledClassNames());
+        assertEquals("2 sınıf bulundu: 1 sınıfta derleme hatası yok, 1 sınıf elle düzeltilmeli.",
+                summary.compilationSummary());
     }
 
     private static JarAnalysisReport analysis(String... classNames) {

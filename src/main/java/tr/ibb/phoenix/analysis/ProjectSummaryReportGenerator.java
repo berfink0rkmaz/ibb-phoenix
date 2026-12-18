@@ -29,7 +29,11 @@ public class ProjectSummaryReportGenerator {
         // build the .class files cannot tell which classes were fine. The compiler diagnostics can:
         // a class is error-free when its source file exists and no diagnostic points to that file.
         boolean buildSucceeded = build.successful();
-        boolean errorsLocated = !buildSucceeded && !build.compilationErrors().isEmpty();
+        // Errors are only trusted when every one of them points into the project. An absolute path
+        // means a file could not be matched to the project, so no class may be called error-free.
+        boolean errorsLocated = !buildSucceeded && !build.compilationErrors().isEmpty()
+                && build.compilationErrors().stream()
+                        .noneMatch(error -> Path.of(error.file()).isAbsolute());
         Set<String> filesWithErrors = build.compilationErrors().stream()
                 .map(MavenCompilationError::file)
                 .collect(Collectors.toSet());
@@ -110,21 +114,27 @@ public class ProjectSummaryReportGenerator {
                 manualActions,
                 build.status(),
                 compilationSummary(build, errorsLocated, totalClasses,
-                        compiledClassNames.size(), classesNotCompiled.size()));
+                        compiledClassNames.size(), classesNotCompiled.size(),
+                        notFound.size() + unverified.size()));
     }
 
     /** The one-line result shown in bold at the top of summary-report.md. */
-    static String compilationSummary(
-            MavenBuildResult build, boolean errorsLocated, int total, int errorFree, int needsWork) {
+    static String compilationSummary(MavenBuildResult build, boolean errorsLocated,
+            int total, int errorFree, int needsWork, int libraryIssues) {
+        String classes;
         if (build.successful()) {
-            return total + " sınıf bulundu; " + errorFree + " tanesi derlendi.";
+            classes = total + " sınıf bulundu; " + errorFree + " tanesi derlendi.";
+        } else if (errorsLocated) {
+            // "sınıfta" puts the suffix on the word, so no Turkish suffix is needed after a number.
+            classes = total + " sınıf bulundu: " + errorFree + " sınıfta derleme hatası yok, "
+                    + needsWork + " sınıf elle düzeltilmeli.";
+        } else {
+            classes = total + " sınıf bulundu; derleme tamamlanamadığı için (" + build.status()
+                    + ") hiçbir sınıf doğrulanamadı.";
         }
-        if (errorsLocated) {
-            return total + " sınıf bulundu; " + errorFree + " tanesi derleme hatası vermedi, "
-                    + needsWork + " tanesi elle düzeltilmeli.";
-        }
-        return total + " sınıf bulundu; derleme tamamlanamadığı için (" + build.status()
-                + ") hiçbir sınıf doğrulanamadı.";
+        return libraryIssues == 0
+                ? classes
+                : classes + " Ayrıca " + libraryIssues + " kütüphane elle incelenmeli.";
     }
 
     /** Inner classes such as Outer$Inner live in Outer.java. */
