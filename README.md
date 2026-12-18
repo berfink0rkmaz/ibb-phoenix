@@ -439,7 +439,8 @@ Bu sınırları bilmek, sonucu doğru yorumlamak için önemlidir:
 | `Settings must use --name=value form` | Ayar eşittir işaretsiz yazılmış. `--phoenix.decompiler cfr` yerine `--phoenix.decompiler=cfr` yaz. |
 | `Build status: START_FAILED` | Maven bulunamadı. `mvn -v` çalışıyor mu kontrol et, ya da `--phoenix.maven.executable=/tam/yol/mvn` ver. |
 | `Build status: TIMED_OUT` | Derleme 180 saniyeyi aştı (genellikle yavaş ağ). `--phoenix.project-build.timeout-seconds=600` ile süreyi uzat. |
-| Analiz çok uzun sürüyor, kütüphaneler "belirsiz" | Artifactory'ye ulaşılamıyor. Kurum ağına veya VPN'e bağlan, ya da [kurum ağı dışında denemek](#kurum-ağı-dışında-denemek) bölümüne bak. |
+| Analiz çok uzun sürüyor, raporda `Depodan net cevap alınamadı` | Artifactory'ye ulaşılamıyor. Kurum ağına veya VPN'e bağlan, ya da [kurum ağı dışında denemek](#kurum-ağı-dışında-denemek) bölümüne bak. |
+| Raporda `Maven koordinatı bulunamadı; depoda aranamadı.` | Ağ sorunu değil. Kütüphanenin `groupId`/`artifactId`'si bulunamadığı için depoya hiç sorulmadı. Ayrıntısı [Artifactory ve settings.xml](#artifactory-ve-settingsxml) bölümünde. |
 | IntelliJ bağımlılıkları indiremiyor | [settings.xml](#2-üretilen-projenin-derlenmesi-settingsxml) bölümündeki IntelliJ ayarını yap. |
 | `curl: showing headers and --remote-header-name cannot be combined` | `-i` ile `-J` birlikte kullanılamaz. Başlıklar için `-D -` kullan. |
 | REST'te `413` | Dosya 200 MB'tan büyük. Sunucuyu `--spring.servlet.multipart.max-file-size=500MB --spring.servlet.multipart.max-request-size=500MB` ile başlat. |
