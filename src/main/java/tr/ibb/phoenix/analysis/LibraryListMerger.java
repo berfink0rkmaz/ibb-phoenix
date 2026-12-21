@@ -119,6 +119,7 @@ public class LibraryListMerger {
         private final String version;
         private final LinkedHashSet<String> jarEntries = new LinkedHashSet<>();
         private final LinkedHashSet<String> classPackages = new LinkedHashSet<>();
+        private String versionSource;
 
         private LibraryAccumulator(String groupId, String artifactId, String version) {
             this.groupId = groupId;
@@ -127,6 +128,11 @@ public class LibraryListMerger {
         }
 
         private void add(NestedLibraryMetadata library) {
+            if (versionSource == null && hasText(library.version())) {
+                versionSource = library.pomPropertiesEntry() != null
+                        ? LibraryVersionResolver.SOURCE_POM_PROPERTIES
+                        : LibraryVersionResolver.SOURCE_NESTED_JAR;
+            }
             jarEntries.add(library.jarEntry());
             classPackages.addAll(library.classPackages());
         }
@@ -152,7 +158,7 @@ public class LibraryListMerger {
                     List.copyOf(jarEntries), List.copyOf(classPackages), presence,
                     checks.stream().map(ArtifactVerificationResult::checkedUrl)
                             .filter(LibraryListMerger::hasText).distinct().sorted().toList(),
-                    detail);
+                    detail, versionSource);
         }
 
         private static ArtifactPresence combinePresence(List<ArtifactVerificationResult> checks) {

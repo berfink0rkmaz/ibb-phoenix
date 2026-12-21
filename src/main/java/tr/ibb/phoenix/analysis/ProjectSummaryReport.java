@@ -16,7 +16,17 @@ public record ProjectSummaryReport(
         List<String> librariesUnverified,
         List<ManualReviewItem> manualActions,
         MavenBuildStatus buildStatus,
-        String compilationSummary) {
+        String compilationSummary,
+        List<String> librariesWithCompletedVersion) {
+
+    /** Creates a report in which no library version was completed from outside its own JAR. */
+    public ProjectSummaryReport(
+            int totalClasses, int compiledClasses, List<String> compiledClassNames,
+            List<String> classesNotCompiled, List<String> librariesNotFound, List<String> librariesUnverified,
+            List<ManualReviewItem> manualActions, MavenBuildStatus buildStatus, String compilationSummary) {
+        this(totalClasses, compiledClasses, compiledClassNames, classesNotCompiled, librariesNotFound,
+                librariesUnverified, manualActions, buildStatus, compilationSummary, List.of());
+    }
 
     public ProjectSummaryReport {
         compiledClassNames = List.copyOf(compiledClassNames);
@@ -24,6 +34,7 @@ public record ProjectSummaryReport(
         librariesNotFound = List.copyOf(librariesNotFound);
         librariesUnverified = List.copyOf(librariesUnverified);
         manualActions = List.copyOf(manualActions);
+        librariesWithCompletedVersion = List.copyOf(librariesWithCompletedVersion);
     }
 
     /** Produces a concise Turkish summary that can be read without opening JSON. */
@@ -38,6 +49,8 @@ public record ProjectSummaryReport(
         appendList(markdown, "Derlenemeyen sınıflar", classesNotCompiled);
         appendList(markdown, "Artifactory'de bulunamayan kütüphaneler", librariesNotFound);
         appendList(markdown, "Durumu doğrulanamayan kütüphaneler", librariesUnverified);
+        appendList(markdown, "Sürümü pom.xml, Class-Path veya BOM'dan tamamlanan kütüphaneler",
+                librariesWithCompletedVersion);
         markdown.append("\n## Elle incelenmesi gerekenler\n");
         if (manualActions.isEmpty()) {
             markdown.append("\nYok.\n");

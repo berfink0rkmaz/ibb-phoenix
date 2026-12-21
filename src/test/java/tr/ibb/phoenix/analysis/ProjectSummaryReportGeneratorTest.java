@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ProjectSummaryReportGeneratorTest {
@@ -199,8 +200,91 @@ class ProjectSummaryReportGeneratorTest {
         assertTrue(reasons.get("BOOT-INF/lib/tomcat-embed-core-9.0.83.jar")
                 .startsWith("Maven koordinatı bulunamadı; depoda aranamadı."));
         assertTrue(reasons.get("org.slf4j:slf4j-api").startsWith("Sürümü bilinmediği için depoda aranamadı"));
-        assertEquals("Depodan net cevap alınamadı (Artifactory HTTP status 401); depo erişimini kontrol edin.",
+        assertEquals("Depodan net cevap alınamadı (Artifactory HTTP status 401); depo erişimini kontrol edin."
+                        + " JAR lib/ klasörüne kopyalandı ve pom.xml'e system kapsamıyla eklendi.",
                 reasons.get("com.example:private-lib:1.0"));
+        assertTrue(reasons.get("BOOT-INF/lib/tomcat-embed-core-9.0.83.jar").endsWith("JAR lib/ klasörüne kopyalandı"
+                + " ve pom.xml'e system kapsamıyla eklendi."));
+        assertFalse(reasons.get("org.slf4j:slf4j-api").contains("lib/"),
+                "a library known only from its packages has no JAR file to copy");
+    }
+
+    @Test
+    void countsAnUnreadableClassAndListsItForManualReview() throws Exception {
+        Path project = temporaryDirectory.resolve("unreadable");
+        Files.createDirectories(project.resolve("src/main/java/example"));
+        Files.createFile(project.resolve("src/main/java/example/A.java"));
+        JarAnalysisReport analysis = new JarAnalysisReport(
+                new JarContents("fixture.jar", List.of(), List.of(), List.of(), List.of(), List.of()),
+                List.of(classInfo("example.A")), List.of(),
+                new JarMetadata("fixture.jar", null, null, null, null, Map.of()),
+                List.of(), List.of(), List.of(),
+                List.of(new UnreadableClass("example.Broken", "example/Broken.class", "ArrayIndexOutOfBoundsException")));
+
+        ProjectSummaryReport summary = new ProjectSummaryReportGenerator().generate(
+                project, analysis, DecompilationResult.success("CFR", List.of("src/main/java/example/A.java")),
+                new MavenBuildResult(MavenBuildStatus.FAILED, 1, 10, "BUILD FAILURE",
+                        List.of(new MavenCompilationError("src/main/java/example/A.java", 1, 1, "error"))));
+
+        // Skipping the broken class during analysis must not shrink the total.
+        assertEquals(2, summary.totalClasses());
+        assertTrue(summary.classesNotCompiled().contains("example.Broken"));
+        assertTrue(summary.manualActions().stream().anyMatch(item -> item.item().equals("example/Broken.class")
+                && item.reason().startsWith("Sınıf dosyası okunamadı")));
+    }
+
+    @Test
+    void notesWhenAnOldJarIsBuiltForJava8() throws Exception {
+        ProjectSummaryReport summary = new ProjectSummaryReportGenerator().generate(
+                temporaryDirectory, analysisOfVersion(50, "Java 6"),
+                DecompilationResult.success("CFR", List.of()),
+                new MavenBuildResult(MavenBuildStatus.SUCCESS, 0, 10, "BUILD SUCCESS"));
+
+        assertTrue(summary.manualActions().stream().anyMatch(item -> item.item().equals("pom.xml")
+                && item.reason().startsWith("JAR Java 6 hedefiyle derlenmiş")));
+    }
+
+    @Test
+    void doesNotNoteTheJavaVersionForJava8OrNewer() throws Exception {
+        ProjectSummaryReport summary = new ProjectSummaryReportGenerator().generate(
+                temporaryDirectory, analysisOfVersion(52, "Java 8"),
+                DecompilationResult.success("CFR", List.of()),
+                new MavenBuildResult(MavenBuildStatus.SUCCESS, 0, 10, "BUILD SUCCESS"));
+
+        assertTrue(summary.manualActions().stream().noneMatch(item -> item.item().equals("pom.xml")));
+    }
+
+    @Test
+    void listsVersionsCompletedOutsideTheLibraryJarWithTheirSource() throws Exception {
+        LibraryCatalogEntry fromBom = new LibraryCatalogEntry(
+                "org.slf4j", "slf4j-api", "1.7.36", List.of(), List.of("org.slf4j"), ArtifactPresence.FOUND,
+                List.of("http://repo/slf4j-api-1.7.36.jar"), null,
+                "uygulamanın parent pom'u org.springframework.boot:spring-boot-starter-parent:2.7.18");
+        LibraryCatalogEntry fromNestedJar = new LibraryCatalogEntry(
+                "org.springframework", "spring-core", "5.3.31", List.of("BOOT-INF/lib/spring-core-5.3.31.jar"),
+                List.of(), ArtifactPresence.FOUND, List.of("http://repo/spring-core-5.3.31.jar"), null,
+                LibraryVersionResolver.SOURCE_NESTED_JAR);
+        JarAnalysisReport analysis = new JarAnalysisReport(
+                new JarContents("fixture.jar", List.of(), List.of(), List.of(), List.of(), List.of()),
+                List.of(), List.of(), new JarMetadata("fixture.jar", null, null, null, null, Map.of()),
+                List.of(fromBom, fromNestedJar), List.of(), List.of());
+
+        ProjectSummaryReport summary = new ProjectSummaryReportGenerator().generate(
+                temporaryDirectory, analysis, DecompilationResult.success("CFR", List.of()),
+                new MavenBuildResult(MavenBuildStatus.SUCCESS, 0, 10, "BUILD SUCCESS"));
+
+        assertEquals(List.of("org.slf4j:slf4j-api:1.7.36 (kaynak: uygulamanın parent pom'u"
+                        + " org.springframework.boot:spring-boot-starter-parent:2.7.18)"),
+                summary.librariesWithCompletedVersion());
+        assertTrue(summary.toMarkdown().contains("## Sürümü pom.xml, Class-Path veya BOM'dan tamamlanan kütüphaneler"));
+    }
+
+    private static JarAnalysisReport analysisOfVersion(int majorVersion, String javaVersion) {
+        return new JarAnalysisReport(
+                new JarContents("old.jar", List.of(), List.of(), List.of(), List.of(), List.of()),
+                List.of(new ClassFileInfo("example.Old", majorVersion, javaVersion, List.of(), List.of())),
+                List.of(), new JarMetadata("old.jar", null, null, null, null, Map.of()),
+                List.of(), List.of(), List.of());
     }
 
     private static JarAnalysisReport analysis(String... classNames) {

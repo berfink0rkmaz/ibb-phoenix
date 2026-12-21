@@ -16,7 +16,21 @@ public record JarAnalysisReport(
         JarMetadata mavenMetadata,
         List<LibraryCatalogEntry> libraryCatalog,
         List<PackageLibraryMatch> packageLibraryMatches,
-        List<DecompilationError> decompilationErrors) {
+        List<DecompilationError> decompilationErrors,
+        List<UnreadableClass> unreadableClasses) {
+
+    /** Creates a report in which every class could be read. */
+    public JarAnalysisReport(
+            JarContents jarContents,
+            List<ClassFileInfo> classes,
+            List<DetectedLibrary> detectedLibraries,
+            JarMetadata mavenMetadata,
+            List<LibraryCatalogEntry> libraryCatalog,
+            List<PackageLibraryMatch> packageLibraryMatches,
+            List<DecompilationError> decompilationErrors) {
+        this(jarContents, classes, detectedLibraries, mavenMetadata,
+                libraryCatalog, packageLibraryMatches, decompilationErrors, List.of());
+    }
 
     /** Creates an analysis-only report before decompilation has run. */
     public JarAnalysisReport(
@@ -47,12 +61,13 @@ public record JarAnalysisReport(
         libraryCatalog = List.copyOf(libraryCatalog);
         packageLibraryMatches = List.copyOf(packageLibraryMatches);
         decompilationErrors = List.copyOf(decompilationErrors);
+        unreadableClasses = List.copyOf(unreadableClasses);
     }
 
     /** Returns this report with the errors recorded by the selected decompiler. */
     public JarAnalysisReport withDecompilationErrors(List<DecompilationError> errors) {
         return new JarAnalysisReport(
                 jarContents, classes, detectedLibraries, mavenMetadata,
-                libraryCatalog, packageLibraryMatches, errors);
+                libraryCatalog, packageLibraryMatches, errors, unreadableClasses);
     }
 }

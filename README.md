@@ -210,7 +210,7 @@ proje/
 ├── .mvn/maven.config        Maven'ın settings.xml'i otomatik kullanmasını sağlar
 ├── src/main/java/           Decompile edilmiş Java kaynakları
 ├── src/main/resources/      JAR'daki yml, properties, xml vb. dosyalar
-├── lib/                     Artifactory'de bulunamayan kütüphanelerin JAR'ları
+├── lib/                     Artifactory'de doğrulanamayan gömülü kütüphanelerin JAR'ları
 ├── analysis-report.json     Ayrıntılı analiz raporu (makine için)
 ├── summary-report.md        Özet rapor (insan için)
 ├── summary-report.json      Özet raporun JSON hali
@@ -242,8 +242,15 @@ Cümlenin altında şunlar listelenir:
 
 - Derleme hatası olmayan sınıflar ve olanlar.
 - Artifactory'de bulunamayan ve durumu doğrulanamayan kütüphaneler.
-- Elle incelenmesi gerekenler: decompile hataları, derleme hataları (dosya,
-  satır ve neden), kaynak dosyası hiç üretilemeyen sınıflar ve kütüphane sorunları.
+- Sürümü kütüphanenin kendi JAR'ı dışından tamamlanan kütüphaneler ve sürümün
+  nereden geldiği (uygulamanın `pom.xml`'i, `Class-Path` ya da bir BOM). Ayrıntısı
+  [Sürümü bilinmeyen kütüphaneler](#sürümü-bilinmeyen-kütüphaneler) bölümünde.
+- Elle incelenmesi gerekenler: okunamayan (bozuk) sınıf dosyaları, decompile
+  hataları, derleme hataları (dosya, satır ve neden), kaynak dosyası hiç
+  üretilemeyen sınıflar, Java sürümü yükseltilen eski JAR'lar ve kütüphane sorunları.
+
+Bozuk bir sınıf dosyası analizi durdurmaz: o sınıf atlanır, "Elle incelenmesi
+gerekenler" altında nedeniyle listelenir ve sınıf sayısından düşülmez.
 
 `analysis-report.json` ise JAR'ın tüm analizini içerir: sınıf listesi, her sınıfın
 Java sürümü, kullandığı dış paketler, tespit edilen framework'ler, Maven bilgileri,
@@ -270,10 +277,15 @@ Sonuç üç durumdan biridir ve projeye etkisi farklıdır:
 |---|---|---|
 | **bulundu** | Depo `200` döndü | `pom.xml`'e normal bağımlılık olarak eklenir. |
 | **bulunamadı** | Depo `404` döndü | JAR'ın kendisi `lib/` klasörüne kopyalanır ve `pom.xml`'e `system` kapsamlı bağımlılık olarak eklenir (Maven bunun için uyarı verebilir, derlemeyi engellemez). |
-| **belirsiz** | Bağlantı hatası, zaman aşımı, `401` gibi başka bir cevap, ya da kütüphanenin Maven koordinatı bulunamadı | `pom.xml`'e eklenmez; `summary-report.md`'de "durumu doğrulanamayan kütüphaneler" altında listelenir. |
+| **belirsiz** | Bağlantı hatası, zaman aşımı, `401` gibi başka bir cevap, ya da kütüphanenin Maven koordinatı bulunamadı | "Bulunamadı" ile aynı: JAR `lib/`'e kopyalanır ve `system` kapsamıyla eklenir. Ayrıca `summary-report.md`'de "durumu doğrulanamayan kütüphaneler" altında listelenir. |
 
-"Belirsiz" ile "bulunamadı" bilerek ayrı tutulur: depoya ulaşılamaması, kütüphanenin
-depoda olmadığı anlamına gelmez.
+Kısacası yalnızca **bulundu** olan kütüphaneler depodan gelir; JAR'ın içinde gömülü
+olan diğer bütün kütüphaneler `lib/`'e kopyalanır. Böylece proje, depo durumu
+belirsiz kalan kütüphaneler yüzünden derlenemez hale gelmez. Yalnızca paket adından
+tanınan bir kütüphanenin JAR dosyası elimizde olmadığı için o kopyalanamaz.
+
+"Belirsiz" ile "bulunamadı" ikisi de `lib/`'e gitse de raporda bilerek ayrı tutulur:
+depoya ulaşılamaması, kütüphanenin depoda olmadığı anlamına gelmez.
 
 "Belirsiz" iki farklı nedenden olabilir. `summary-report.md`'nin "Elle incelenmesi
 gerekenler" bölümü hangisi olduğunu yazar:
@@ -281,8 +293,48 @@ gerekenler" bölümü hangisi olduğunu yazar:
 | Mesaj | Anlamı | Ne yapılmalı |
 |---|---|---|
 | `Maven koordinatı bulunamadı; depoda aranamadı.` | JAR'da `pom.properties` yok ve paket tablosunda karşılığı yok; depoya **hiç istek atılmadı**. Örnek: `tomcat-embed-core`, `spring-jcl`. | `groupId` ve `artifactId`'yi elle belirle. |
-| `Sürümü bilinmediği için depoda aranamadı` | Kütüphane yalnızca paket adından tanındı, sürümü yok. | Sürümü elle belirle. |
+| `Sürümü bilinmediği için depoda aranamadı` | Kütüphane yalnızca paket adından tanındı ve [sürümü hiçbir kaynaktan](#sürümü-bilinmeyen-kütüphaneler) bulunamadı. | Sürümü elle belirle. |
 | `Depodan net cevap alınamadı (neden)` | Depoya istek atıldı ama `200` veya `404` dönmedi (bağlantı hatası, zaman aşımı, `401` vb.). | Ağ, VPN ve depo yetkisini kontrol et. |
+
+Gömülü bir JAR'ın mesajının sonunda "JAR lib/ klasörüne kopyalandı ve pom.xml'e system
+kapsamıyla eklendi." yazar.
+
+### Sürümü bilinmeyen kütüphaneler
+
+İçinde `lib/` olmayan düz JAR'larda kütüphaneler yalnızca paket adından tanınır
+(örneğin `org.slf4j` → `slf4j-api`) ve sürümleri bilinmez. Sürümsüz bir kütüphane
+`pom.xml`'e yazılamaz. Araç sürümü şu sırayla arar ve **hiçbir aşamada tahmin yapmaz**:
+
+1. **Kesin kaynaklar (JAR'ın kendisi):**
+   - Uygulama JAR'ındaki orijinal `META-INF/maven/.../pom.xml`. Sürüm aynı pom'daki bir
+     özellikten geliyorsa (`${jackson.version}`) çözülür; parent pom'daki bir özelliğe
+     bağlıysa bu adımda kullanılmaz.
+   - Manifest'teki `Class-Path` girdisi (örneğin `lib/slf4j-api-1.7.36.jar`). Bilinen
+     classifier'lar sürümden ayrılır (`...-4.1.100.Final-linux-x86_64.jar` → `4.1.100.Final`;
+     `guava-32.1.3-jre.jar`'daki `-jre` ise sürümün parçası olarak kalır). Tarih damgalı
+     snapshot adları (`foo-1.0.0-20231201.123456-3.jar`) şimdilik kullanılmaz, çünkü Maven
+     bunları `1.0.0-SNAPSHOT` klasöründe tutar ve kendi adlarıyla doğrulanamazlar.
+2. **BOM:** BOM (Bill of Materials), bir kütüphane ailesinin birlikte test ettiği
+   sürümlerin listesidir; örneğin `spring-boot-dependencies-2.7.18.pom`. Okunan BOM'lar
+   kesin bir sürümden seçilir:
+   - Uygulamanın `pom.xml`'indeki `<parent>` (örneğin `spring-boot-starter-parent 2.7.18`),
+     Maven'daki gibi kendi parent'larıyla birlikte.
+   - Uygulamanın `pom.xml`'inin `import` ettiği BOM'lar.
+   - Sürümü kesin bilinen bazı kütüphanelerin BOM'u: `spring-boot` → `spring-boot-dependencies`,
+     `spring-core` → `spring-framework-bom`, `jackson-databind` → `jackson-bom`,
+     `log4j-api` → `log4j-bom`. Böyle seçilen bir BOM, ancak o kütüphaneyi tam aynı
+     sürümle listeliyorsa kullanılır.
+
+   BOM'lar kurum Artifactory'sinden (`phoenix.artifactory.base-url`) indirilir.
+   İki BOM aynı kütüphane için farklı sürüm veriyorsa sürüm boş bırakılır.
+3. **Hiçbiri:** Kütüphane raporda "sürüm bilinmiyor" olarak kalır ve nedeni yazılır.
+
+Bulunan sürüm de Artifactory'de `HEAD` isteğiyle doğrulanır; yalnızca **bulundu**
+olanlar `pom.xml`'e girer. `summary-report.md`'de "Sürümü pom.xml, Class-Path veya
+BOM'dan tamamlanan kütüphaneler" bölümü her birinin sürümünü ve kaynağını gösterir.
+JSON raporunda her kütüphanenin `versionSource` alanı vardır.
+
+Sürümü eksik bir kütüphane yoksa bu adım hiç çalışmaz ve depoya istek atılmaz.
 
 ### 2. Üretilen projenin derlenmesi (`settings.xml`)
 
@@ -356,8 +408,13 @@ Ayarlar komut satırında `--ad=değer` biçiminde verilir. Sunucu modunda da ay
 - **JAR içeriğini listeler:** sınıflar, kaynak dosyalar ve `META-INF` girdileri.
 - **Bytecode analizi yapar:** Her sınıfın Java sürümünü (örneğin major 52 → Java 8),
   annotation'larını ve kullandığı dış paketleri çıkarır. JDK paketleri (`java.*`,
-  `javax.swing` vb.) dış paket sayılmaz. Sınıflar JVM'e yüklenmez, yani JAR'daki
-  kod hiçbir zaman çalıştırılmaz.
+  `javax.swing` vb.) dış paket sayılmaz. Uygulamanın kendi sınıfları da sayılmaz:
+  `controller` paketindeki bir sınıfın kullandığı `service` paketi, oradaki sınıflar
+  JAR'da olduğu için dış paket değildir. Kontrol paket değil sınıf düzeyinde yapılır;
+  uygulamayla aynı paketteki ama JAR'da olmayan bir sınıf bir kütüphaneden geldiği
+  için onun paketi dış paket olarak kalır. Sınıflar JVM'e yüklenmez, yani JAR'daki
+  kod hiçbir zaman çalıştırılmaz. Okunamayan (bozuk) bir sınıf dosyası analizi
+  durdurmaz; atlanır ve raporlanır.
 - **Kullanılan framework'leri tespit eder:** Spring, SLF4J, Jackson, Hibernate gibi
   14 yaygın kütüphane ailesi. `javax` paketlerinden yalnızca Java EE'ye ait olanlar
   (`javax.servlet`, `javax.persistence`, `javax.validation` vb.) "Java EE" sayılır;
@@ -377,11 +434,15 @@ Ayarlar komut satırında `--ad=değer` biçiminde verilir. Sunucu modunda da ay
   bakılır. JSON raporunda `jarContents.classFiles` JAR'daki bütün sınıfları,
   `jarContents.applicationClasses` yalnızca uygulama sınıflarını gösterir.
 - **Paket adından kütüphane bulur:** 17 yaygın paket için tablo kullanır
-  (örneğin `org.springframework.web.servlet` → `spring-webmvc`).
+  (örneğin `org.springframework.web.servlet` → `spring-webmvc`). Bu kütüphanelerin
+  sürümünü uygulamanın `pom.xml`'inden, `Class-Path`'ten ya da bir BOM'dan tamamlar
+  ([ayrıntı](#sürümü-bilinmeyen-kütüphaneler)).
 - **Decompile eder:** CFR veya Vineflower ile. Decompiler'a yalnızca uygulama
   sınıfları (iç sınıflar dahil) verilir; `BOOT-INF/lib` ve `WEB-INF/lib` altındaki
   kütüphaneler decompile edilmez, yalnızca generic tiplerin ve lambda'ların doğru çözülmesi için
-  referans olarak verilir. Çevrilemeyen sınıfları gizlemez, raporlar.
+  referans olarak verilir. Çevrilemeyen sınıfları gizlemez, raporlar: CFR'nin
+  `failed to decompile` ve Vineflower'ın `$VF: Couldn't be decompiled` notları
+  üretilen kaynakta aranır.
 - **Kaynak dosyaları korur:** `yml`, `properties`, `xml` dosyalarının yanında
   `META-INF/services`, `spring.factories`, `persistence.xml` gibi çalışma zamanı
   dosyalarını da kopyalar. Build sırasında yeniden üretilen `MANIFEST.MF`,
@@ -404,10 +465,11 @@ Bu sınırları bilmek, sonucu doğru yorumlamak için önemlidir:
   sıra dışı bytecode bazen hatalı Java kodu üretir. Bu sınıflar
   `summary-report.md`'de elle düzeltilecekler arasında listelenir.
 - **Java 7 ve öncesiyle derlenmiş JAR'lar desteklenmez.** Araç Java 8 ve sonrası için
-  tasarlandı. `pom.xml`'deki Java sürümü JAR'dan okunur; güncel JDK'lar en düşük Java 8
-  hedefini desteklediği için daha eski JAR'larda derleme "release version not
-  supported" hatası verir. Gerekirse `pom.xml`'deki `maven.compiler.release` değeri
-  elle `8` yapılabilir.
+  tasarlandı. `pom.xml`'deki Java sürümü JAR'dan okunur ama en az `8` yazılır, çünkü
+  güncel JDK'lar Java 8'den eski hedeflere derleyemez. Böylece eski bir JAR'da derleme
+  hemen "release version not supported" hatasıyla durmaz; `summary-report.md` de
+  sürümün yükseltildiğini yazar. Eski Java'ya özgü kod yine de elle düzeltme
+  gerektirebilir.
 - **Birden fazla Java sürümü içeren (multi-release) JAR'larda yalnızca temel sürüm
   kurtarılır.** Bir sınıfın hem kökte hem `META-INF/versions/<sürüm>/` altında kopyası
   varsa kökteki kullanılır; sürüme özel kopyalar projeye alınmaz ve
@@ -416,14 +478,16 @@ Bu sınırları bilmek, sonucu doğru yorumlamak için önemlidir:
   göre belirlenir.
 - **WAR dosyaları desteklenmez.** Araç JAR dosyaları için tasarlandı; `WEB-INF/classes`
   altındaki sınıflar doğru eşleştirilmez.
-- **Maven koordinatı bulunamayan kütüphaneler pom'a girmez.** İçinde
+- **Maven koordinatı bulunamayan gömülü kütüphaneler depodan gelmez.** İçinde
   `pom.properties` olmayan ve paket tablosunda karşılığı bulunmayan kütüphaneler
-  (örneğin `tomcat-embed-core`) "belirsiz" kalır. Aynısı, içine başka kütüphane
-  gömülmüş ve kendi `pom.properties`'i net olarak bulunamayan kütüphaneler için de
-  geçerlidir. "Belirsiz" kütüphaneler `lib/` klasörüne de kopyalanmaz; onları kullanan
-  sınıflar derlenmez ve raporda listelenir.
-- **Yalnızca paket adından tespit edilen kütüphanelerin sürümü bilinmez.**
-  Bunlar raporda görünür ama `pom.xml`'e eklenmez.
+  (örneğin `tomcat-embed-core`) "belirsiz" kalır ve `lib/`'den `system` kapsamıyla
+  kullanılır. Bu kütüphanelerin kendi bağımlılıkları Maven tarafından indirilmez.
+- **Sürümü hiçbir kaynaktan bulunamayan kütüphaneler pom'a girmez.** Yalnızca paket
+  adından tanınan bir kütüphanenin sürümü uygulamanın `pom.xml`'inde, `Class-Path`'te
+  ve BOM'larda yoksa raporda görünür ama `pom.xml`'e eklenmez.
+- **Shaded/uber JAR'lardaki gömülü kütüphaneler ayırt edilmez.** Kütüphane sınıfları
+  uygulama sınıflarıyla aynı kökte duruyorsa (örneğin `org/slf4j/...`), araç onları
+  uygulama sınıfı sayar ve decompile eder; bağımlılık olarak tanımaz.
 - **Artifactory kimlik doğrulaması desteklenmez.** Depo kullanıcı adı/şifre isterse
   doğrulama "belirsiz" sonuç verir ve üretilen `settings.xml`'e `<servers>`
   bölümünün elle eklenmesi gerekir.
@@ -490,6 +554,11 @@ src/main/java/tr/ibb/phoenix/
 - `LibraryCatalogService` iç JAR'ları tarar (`NestedJarLibraryScanner`), paket adlarını
   koordinata eşler (`KnownLibraryCoordinateMapper`), Artifactory'de doğrular
   (`MavenArtifactRepositoryVerifier`) ve sonuçları birleştirir (`LibraryListMerger`).
+- `LibraryVersionResolver`, sürümü eksik kütüphaneleri tamamlar: kesin sürümleri
+  `DeclaredVersionReader` (uygulamanın `pom.xml`'i ve `Class-Path`), BOM sürümlerini
+  `BomCatalog` (BOM'u indirir; parent, `import` ve `${...}` özelliklerini Maven gibi
+  çözer) verir. İki sınıf da pom'ları `PomFile` ile okur; DOCTYPE ve dış varlıklar
+  reddedilir.
 - `ApplicationClassLocator`, JAR'daki hangi sınıfların uygulamaya ait olduğuna karar
   veren tek yerdir (Spring Boot yükleyicisi ve multi-release kopyaları dışarıda kalır).
   `JarInspector`, `JarClassAnalyzer` ve decompile girdisi bu kararı kullanır.

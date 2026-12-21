@@ -22,6 +22,8 @@ import java.util.List;
 public class MavenPomGenerator {
     private static final String POM_NAMESPACE = "http://maven.apache.org/POM/4.0.0";
     private static final String XSI_NAMESPACE = "http://www.w3.org/2001/XMLSchema-instance";
+    /** Current JDKs (21+) cannot compile for releases below 8, so older JARs are built as Java 8. */
+    static final int MINIMUM_JAVA_RELEASE = 8;
 
     /** Creates pom.xml and returns the detected Java release and declared coordinates. */
     public PomGenerationResult generate(Path projectDirectory, JarAnalysisReport report) throws IOException {
@@ -65,7 +67,8 @@ public class MavenPomGenerator {
         if (majorVersion < 45) {
             throw new IOException("Unsupported class file version: " + majorVersion);
         }
-        return majorVersion - 44;
+        // A Java 5-7 JAR would otherwise stop the build at once with "release version not supported".
+        return Math.max(MINIMUM_JAVA_RELEASE, majorVersion - 44);
     }
 
     private static void writePom(

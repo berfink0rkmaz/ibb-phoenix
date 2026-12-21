@@ -16,6 +16,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeSet;
 
@@ -31,9 +32,25 @@ public class ClassFileAnalyzer {
                     "javax/sound", "javax/sql", "javax/swing", "javax/tools", "javax/xml",
                     "jdk", "sun", "com/sun", "org/w3c", "org/xml", "org/ietf/jgss");
 
-    /** Parses bytecode bytes without loading the class into the running JVM. */
+    /**
+     * Parses one class on its own. Only the class itself and its inner classes count as internal,
+     * so every other non-JDK reference is reported as an external package.
+     */
     public ClassFileInfo analyze(byte[] classBytes) {
-        InfoVisitor visitor = new InfoVisitor();
+        return analyze(classBytes, Set.of());
+    }
+
+    /**
+     * Parses bytecode bytes without loading the class into the running JVM.
+     *
+     * @param internalClasses internal names ({@code com/app/service/UserService}, inner classes
+     *                        included) of every class in the same application. References to these
+     *                        classes are not external, whatever package they are in. The check is
+     *                        per class, not per package: a class of the same package that is not in
+     *                        the JAR comes from a library and its package stays external.
+     */
+    public ClassFileInfo analyze(byte[] classBytes, Set<String> internalClasses) {
+        InfoVisitor visitor = new InfoVisitor(internalClasses);
         new ClassReader(classBytes).accept(visitor, 0);
         return visitor.toInfo();
     }
@@ -52,12 +69,14 @@ public class ClassFileAnalyzer {
     private static final class InfoVisitor extends ClassVisitor {
         private final SortedSet<String> annotations = new TreeSet<>();
         private final SortedSet<String> externalPackages = new TreeSet<>();
+        private final Set<String> internalClasses;
         private String className;
-        private String ownPackage;
+        private String ownTopLevelName;
         private int majorVersion;
 
-        private InfoVisitor() {
+        private InfoVisitor(Set<String> internalClasses) {
             super(Opcodes.ASM9);
+            this.internalClasses = internalClasses == null ? Set.of() : internalClasses;
         }
 
         @Override
@@ -70,7 +89,7 @@ public class ClassFileAnalyzer {
                 String[] interfaces) {
             majorVersion = version & 0xFFFF;
             className = name.replace('/', '.');
-            ownPackage = packageName(name);
+            ownTopLevelName = topLevelName(name);
             addInternalName(superName);
             if (interfaces != null) {
                 for (String interfaceName : interfaces) {
@@ -375,16 +394,24 @@ public class ClassFileAnalyzer {
             if (internalName == null || internalName.isEmpty()) {
                 return;
             }
+            if (isInternalClass(internalName)) {
+                return;
+            }
             String packageName = packageName(internalName);
-            if (!packageName.isEmpty()
-                    && !isStandardJdkPackage(packageName)
-                    && !isOwnPackage(packageName)) {
+            if (!packageName.isEmpty() && !isStandardJdkPackage(packageName)) {
                 externalPackages.add(packageName.replace('/', '.'));
             }
         }
 
-        private boolean isOwnPackage(String packageName) {
-            return packageName.equals(ownPackage) || packageName.startsWith(ownPackage + "/");
+        /** The class itself, its inner classes and every other class of the same application. */
+        private boolean isInternalClass(String internalName) {
+            return internalClasses.contains(internalName)
+                    || (ownTopLevelName != null && ownTopLevelName.equals(topLevelName(internalName)));
+        }
+
+        private static String topLevelName(String internalName) {
+            int innerSeparator = internalName.indexOf('$', internalName.lastIndexOf('/') + 1);
+            return innerSeparator < 0 ? internalName : internalName.substring(0, innerSeparator);
         }
 
         private static boolean isStandardJdkPackage(String packageName) {

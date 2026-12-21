@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MavenProjectDescriptorGeneratorTest {
     @Test
-    void writesJavaVersionAndFoundDependenciesAndCopiesMissingJars(@TempDir Path temporaryDirectory)
+    void writesJavaVersionAndFoundDependenciesAndCopiesEveryOtherNestedJar(@TempDir Path temporaryDirectory)
             throws Exception {
         Path outputDirectory = temporaryDirectory.resolve("project-descriptor");
         LibraryCatalogEntry found = library(
@@ -26,9 +26,10 @@ class MavenProjectDescriptorGeneratorTest {
         LibraryCatalogEntry missing = library(
                 "org.yaml", "snakeyaml", "1.30",
                 ArtifactPresence.NOT_FOUND, "BOOT-INF/lib/snakeyaml-1.30.jar");
+        // No Maven coordinate was found for spring-jcl, so its status is unknown; it must still reach lib/.
         LibraryCatalogEntry unknown = library(
-                null, "custom-lib", "1.0", ArtifactPresence.UNKNOWN,
-                "BOOT-INF/lib/custom-lib-1.0.jar");
+                null, "spring-jcl", "5.3.31", ArtifactPresence.UNKNOWN,
+                "BOOT-INF/lib/spring-jcl-5.3.31.jar");
         JarAnalysisReport report = new JarAnalysisReport(
                 new JarContents("fixture-boot.jar", List.of(), List.of(), List.of(), List.of(), List.of()),
                 List.of(new ClassFileInfo("example.App", 52, "Java 8", List.of(), List.of())),
@@ -53,11 +54,30 @@ class MavenProjectDescriptorGeneratorTest {
         assertTrue(pom.contains("<scope>system</scope>"));
         assertTrue(pom.contains("<systemPath>${project.basedir}/lib/snakeyaml-1.30.jar</systemPath>"));
         assertTrue(pom.contains("<artifactId>snakeyaml-1.30</artifactId>"));
-        assertEquals(List.of("lib/snakeyaml-1.30.jar"), generated.copiedLibraries());
+        assertEquals(List.of("lib/snakeyaml-1.30.jar", "lib/spring-jcl-5.3.31.jar"), generated.copiedLibraries());
+        assertTrue(pom.contains("<systemPath>${project.basedir}/lib/spring-jcl-5.3.31.jar</systemPath>"));
         try (JarFile copied = new JarFile(outputDirectory.resolve("lib/snakeyaml-1.30.jar").toFile())) {
             assertTrue(copied.size() > 0);
         }
-        assertFalse(Files.exists(outputDirectory.resolve("lib/custom-lib-1.0.jar")));
+        assertTrue(Files.isRegularFile(outputDirectory.resolve("lib/spring-jcl-5.3.31.jar")));
+        assertFalse(Files.exists(outputDirectory.resolve("lib/jackson-databind-2.13.5.jar")),
+                "a library found in Artifactory comes from the repository, not from lib/");
+    }
+
+    @Test
+    void buildsJarsOlderThanJava8WithRelease8(@TempDir Path temporaryDirectory) throws Exception {
+        JarAnalysisReport report = new JarAnalysisReport(
+                new JarContents("legacy.jar", List.of(), List.of(), List.of(), List.of(), List.of()),
+                List.of(new ClassFileInfo("example.Legacy", 50, "Java 6", List.of(), List.of())),
+                List.of(),
+                new JarMetadata("legacy.jar", null, null, null, null, Map.of()),
+                List.of());
+
+        PomGenerationResult pom = new MavenPomGenerator().generate(temporaryDirectory, report);
+
+        // JDK 21 cannot compile for release 6; the build would fail before reaching any class.
+        assertEquals(8, pom.javaRelease());
+        assertTrue(Files.readString(pom.pomFile()).contains("<maven.compiler.release>8</maven.compiler.release>"));
     }
 
     private static LibraryCatalogEntry library(

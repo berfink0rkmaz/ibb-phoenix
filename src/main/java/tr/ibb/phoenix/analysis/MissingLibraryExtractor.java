@@ -16,10 +16,14 @@ import java.util.Set;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 
-/** Copies dependencies confirmed missing from Artifactory into the output lib folder. */
+/**
+ * Copies every nested library that was not confirmed in Artifactory into the output lib folder:
+ * libraries the repository reported as missing (404) and libraries whose status is unknown
+ * (no Maven coordinate, 401, network error). Only FOUND libraries come from the repository.
+ */
 @Component
 public class MissingLibraryExtractor {
-    /** Extracts only confirmed-missing nested JARs and returns their project-relative paths. */
+    /** Extracts every nested JAR that is not FOUND and returns their project-relative paths. */
     public List<String> copyToLib(
             Path sourceJar, Path projectDirectory, Collection<LibraryCatalogEntry> catalog) throws IOException {
         if (sourceJar == null || !Files.isRegularFile(sourceJar)) {
@@ -38,7 +42,7 @@ public class MissingLibraryExtractor {
 
         try (JarFile jarFile = new JarFile(sourceJar.toFile())) {
             for (LibraryCatalogEntry library : catalog) {
-                if (library.artifactPresence() != ArtifactPresence.NOT_FOUND) {
+                if (library.artifactPresence() == ArtifactPresence.FOUND) {
                     continue;
                 }
                 for (String entryName : library.jarEntries()) {

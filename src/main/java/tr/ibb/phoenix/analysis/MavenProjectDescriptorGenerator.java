@@ -18,7 +18,7 @@ public class MavenProjectDescriptorGenerator {
         this.missingLibraryExtractor = missingLibraryExtractor;
     }
 
-    /** Writes Maven dependencies for found artifacts and copies missing ones into lib/. */
+    /** Writes Maven dependencies for found artifacts and copies every other nested JAR into lib/. */
     public ProjectDescriptor generate(
             Path sourceJar, JarAnalysisReport report, Path projectDirectory) throws IOException {
         if (sourceJar == null || !Files.isRegularFile(sourceJar)) {

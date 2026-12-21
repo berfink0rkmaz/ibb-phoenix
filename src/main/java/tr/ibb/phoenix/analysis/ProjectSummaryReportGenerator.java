@@ -11,11 +11,13 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** Creates the final report from analysis, decompilation and Maven results. */
 @Component
@@ -43,18 +45,26 @@ public class ProjectSummaryReportGenerator {
         List<String> compiledClassNames = new ArrayList<>();
         List<String> classesNotCompiled = new ArrayList<>();
         List<String> classesWithoutSource = new ArrayList<>();
-        for (ClassFileInfo classInfo : analysis.classes()) {
+        // Unreadable classes are counted too: skipping them during analysis must not make the
+        // totals look better than they are.
+        List<String> classNames = Stream.concat(
+                        analysis.classes().stream().map(ClassFileInfo::className),
+                        analysis.unreadableClasses().stream().map(UnreadableClass::className))
+                .distinct()
+                .sorted()
+                .toList();
+        for (String className : classNames) {
             // Only classes a developer counts: Foo$1, package-info and module-info are part of
             // other files, so counting them would inflate both totals.
-            if (!ApplicationClassEntry.isTopLevelClassName(classInfo.className())) {
+            if (!ApplicationClassEntry.isTopLevelClassName(className)) {
                 continue;
             }
-            String sourceFile = sourceFileOf(classInfo.className());
+            String sourceFile = sourceFileOf(className);
             boolean sourceExists = Files.isRegularFile(normalizedRoot.resolve(sourceFile));
             boolean errorFree;
             if (buildSucceeded) {
                 errorFree = Files.isRegularFile(normalizedRoot.resolve("target/classes")
-                        .resolve(classInfo.className().replace('.', '/') + ".class"));
+                        .resolve(className.replace('.', '/') + ".class"));
             } else if (errorsLocated) {
                 errorFree = sourceExists && !filesWithErrors.contains(sourceFile);
             } else {
@@ -63,11 +73,11 @@ public class ProjectSummaryReportGenerator {
                 errorFree = false;
             }
             if (errorFree) {
-                compiledClassNames.add(classInfo.className());
+                compiledClassNames.add(className);
             } else {
-                classesNotCompiled.add(classInfo.className());
+                classesNotCompiled.add(className);
                 if (!sourceExists) {
-                    classesWithoutSource.add(classInfo.className());
+                    classesWithoutSource.add(className);
                 }
             }
         }
@@ -86,6 +96,21 @@ public class ProjectSummaryReportGenerator {
                 .toList();
 
         List<ManualReviewItem> manualActions = new ArrayList<>();
+        for (UnreadableClass unreadable : analysis.unreadableClasses()) {
+            manualActions.add(new ManualReviewItem(unreadable.jarEntry(),
+                    "Sınıf dosyası okunamadı, bozuk olabilir; analizde atlandı (" + unreadable.reason() + ")."));
+        }
+        // The pom uses the highest class version, so the note compares the same value.
+        ClassFileInfo newestClass = analysis.classes().stream()
+                .max(Comparator.comparingInt(ClassFileInfo::classFileMajorVersion)).orElse(null);
+        if (newestClass != null
+                && newestClass.classFileMajorVersion() - 44 < MavenPomGenerator.MINIMUM_JAVA_RELEASE) {
+            manualActions.add(new ManualReviewItem("pom.xml",
+                    "JAR " + newestClass.javaVersion() + " hedefiyle derlenmiş; güncel JDK'lar Java "
+                            + MavenPomGenerator.MINIMUM_JAVA_RELEASE + "'den eski hedefleri desteklemediği için"
+                            + " proje Java " + MavenPomGenerator.MINIMUM_JAVA_RELEASE
+                            + " hedefiyle derleniyor. Derleme hataları bu farktan kaynaklanabilir."));
+        }
         for (DecompilationError error : decompilation.errors()) {
             manualActions.add(new ManualReviewItem(error.entryName(), error.message()));
         }
@@ -94,9 +119,19 @@ public class ProjectSummaryReportGenerator {
                     + (error.column() == null ? "" : ":" + error.column());
             manualActions.add(new ManualReviewItem(location, error.message()));
         }
-        for (String library : notFound) {
-            manualActions.add(new ManualReviewItem(library,
-                    "Artifactory'de bulunamadı; lib/ içindeki JAR'ı doğrulayın veya depoya ekleyin."));
+        for (LibraryCatalogEntry library : analysis.libraryCatalog()) {
+            if (library.artifactPresence() != ArtifactPresence.NOT_FOUND) {
+                continue;
+            }
+            String label = libraryLabel(library);
+            if (manualActions.stream().anyMatch(item -> item.item().equals(label))) {
+                continue;
+            }
+            // Only a nested JAR can be copied; a library known from its packages has no JAR file.
+            manualActions.add(new ManualReviewItem(label, library.jarEntries().isEmpty()
+                    ? "Artifactory'de bulunamadı; JAR dosyası elimizde olmadığı için lib/'e kopyalanamadı."
+                            + " Kütüphaneyi depoya ekleyin veya pom.xml'e elle ekleyin."
+                    : "Artifactory'de bulunamadı; lib/ içindeki JAR'ı doğrulayın veya depoya ekleyin."));
         }
         Map<String, String> unverifiedReasons = new TreeMap<>();
         for (LibraryCatalogEntry library : analysis.libraryCatalog()) {
@@ -132,7 +167,13 @@ public class ProjectSummaryReportGenerator {
                 build.status(),
                 compilationSummary(build, errorsLocated, totalClasses,
                         compiledClassNames.size(), classesNotCompiled.size(),
-                        notFound.size() + unverified.size()));
+                        notFound.size() + unverified.size()),
+                analysis.libraryCatalog().stream()
+                        .filter(LibraryVersionResolver::versionCompletedByResolver)
+                        .map(library -> libraryLabel(library) + " (kaynak: " + library.versionSource() + ")")
+                        .distinct()
+                        .sorted()
+                        .toList());
     }
 
     /** The one-line result shown in bold at the top of summary-report.md. */
@@ -159,6 +200,14 @@ public class ProjectSummaryReportGenerator {
      * repository was asked about but did not answer clearly (network error, timeout, 401, 500).
      */
     static String unverifiedReason(LibraryCatalogEntry library) {
+        String reason = lookupReason(library);
+        // MissingLibraryExtractor copies every nested JAR that is not FOUND.
+        return library.jarEntries().isEmpty()
+                ? reason
+                : reason + " JAR lib/ klasörüne kopyalandı ve pom.xml'e system kapsamıyla eklendi.";
+    }
+
+    private static String lookupReason(LibraryCatalogEntry library) {
         if (library.checkedUrls().isEmpty()) {
             if (library.gav() == null) {
                 return "Maven koordinatı bulunamadı; depoda aranamadı. groupId ve artifactId'yi elle belirleyin.";

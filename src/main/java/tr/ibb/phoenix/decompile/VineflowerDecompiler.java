@@ -57,7 +57,7 @@ public class VineflowerDecompiler implements Decompiler {
                     outputRoot.toString(), messageOf(exception));
         }
 
-        CollectingLogger logger = new CollectingLogger();
+        CollectingLogger logger = new CollectingLogger(sourceName, inputJar.toString());
         List<DecompilationError> errors = new ArrayList<>();
         try {
             org.jetbrains.java.decompiler.api.Decompiler.builder()
@@ -142,6 +142,17 @@ public class VineflowerDecompiler implements Decompiler {
     private static final class CollectingLogger extends IFernflowerLogger {
         private final List<DecompilationError> errors = new CopyOnWriteArrayList<>();
         private final ThreadLocal<String> currentClass = new ThreadLocal<>();
+        private final String sourceName;
+        private final String workspaceJar;
+
+        /**
+         * @param sourceName   the original JAR name, shown instead of the temporary mini-JAR
+         * @param workspaceJar path of the temporary mini-JAR, which Vineflower puts into messages
+         */
+        private CollectingLogger(String sourceName, String workspaceJar) {
+            this.sourceName = sourceName;
+            this.workspaceJar = workspaceJar;
+        }
 
         @Override
         public void writeMessage(String message, Severity severity) {
@@ -170,7 +181,11 @@ public class VineflowerDecompiler implements Decompiler {
             String className = currentClass.get();
             String detail = throwable == null ? message
                     : message + ": " + messageOf(throwable);
-            errors.add(new DecompilationError(className,
+            if (detail != null && workspaceJar != null && !workspaceJar.isEmpty()) {
+                detail = detail.replace(workspaceJar, sourceName);
+            }
+            // Errors outside a class (for example while reading the archive) belong to the JAR itself.
+            errors.add(new DecompilationError(className == null ? sourceName : className,
                     className == null ? DecompilationErrorType.ENGINE
                             : DecompilationErrorType.CLASS_DECOMPILATION,
                     detail == null ? "Vineflower error" : detail));

@@ -13,4 +13,11 @@ class DecompilationFailureMarkerTest {
         assertFalse(DecompilationFailureMarker.present("valid Java source"));
         assertFalse(DecompilationFailureMarker.present(null));
     }
+
+    @Test
+    void detectsVineflowerFailureMarkers() {
+        // The two forms Vineflower 1.12 writes: for a method and for a whole class.
+        assertTrue(DecompilationFailureMarker.present("    // $VF: Couldn't be decompiled\n    throw null;"));
+        assertTrue(DecompilationFailureMarker.present("/* $VF: Couldn't be decompiled. Class version not supported */"));
+    }
 }

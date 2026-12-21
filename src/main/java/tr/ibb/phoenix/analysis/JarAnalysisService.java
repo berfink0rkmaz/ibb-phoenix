@@ -3,6 +3,7 @@ package tr.ibb.phoenix.analysis;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import tr.ibb.phoenix.archive.JarContents;
 import tr.ibb.phoenix.archive.JarInspector;
@@ -24,26 +25,41 @@ public class JarAnalysisService {
     private final FrameworkDetector frameworkDetector;
     private final JarMetadataReader jarMetadataReader;
     private final LibraryCatalogProvider libraryCatalogProvider;
+    private final LibraryVersionResolver libraryVersionResolver;
     private final ObjectMapper objectMapper =
             new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
 
+    /** Creates a service that does not complete missing library versions (used by tests). */
     public JarAnalysisService(
             JarInspector jarInspector,
             JarClassAnalyzer jarClassAnalyzer,
             FrameworkDetector frameworkDetector,
             JarMetadataReader jarMetadataReader,
             LibraryCatalogProvider libraryCatalogProvider) {
+        this(jarInspector, jarClassAnalyzer, frameworkDetector, jarMetadataReader, libraryCatalogProvider, null);
+    }
+
+    @Autowired
+    public JarAnalysisService(
+            JarInspector jarInspector,
+            JarClassAnalyzer jarClassAnalyzer,
+            FrameworkDetector frameworkDetector,
+            JarMetadataReader jarMetadataReader,
+            LibraryCatalogProvider libraryCatalogProvider,
+            LibraryVersionResolver libraryVersionResolver) {
         this.jarInspector = jarInspector;
         this.jarClassAnalyzer = jarClassAnalyzer;
         this.frameworkDetector = frameworkDetector;
         this.jarMetadataReader = jarMetadataReader;
         this.libraryCatalogProvider = libraryCatalogProvider;
+        this.libraryVersionResolver = libraryVersionResolver;
     }
 
     /** Runs all local inspection stages and returns one combined report. */
     public JarAnalysisReport analyze(Path jarPath) throws IOException {
         JarContents contents = jarInspector.inspect(jarPath);
-        List<ClassFileInfo> classes = jarClassAnalyzer.analyze(jarPath);
+        ClassAnalysisResult classAnalysis = jarClassAnalyzer.analyzeAll(jarPath);
+        List<ClassFileInfo> classes = classAnalysis.classes();
         List<DetectedLibrary> detectedLibraries = frameworkDetector.detect(classes);
         JarMetadata metadata = jarMetadataReader.read(jarPath);
         List<String> referencedPackages = classes.stream()
@@ -52,9 +68,15 @@ public class JarAnalysisService {
                 .sorted(Comparator.naturalOrder())
                 .toList();
         LibraryCatalogResult catalog = libraryCatalogProvider.listLibraries(jarPath, referencedPackages);
+        // Libraries known only from package names get a version from the JAR's pom.xml,
+        // Class-Path or a BOM, so that they can reach pom.xml.
+        List<LibraryCatalogEntry> libraries = libraryVersionResolver == null
+                ? catalog.mergedLibraries()
+                : libraryVersionResolver.complete(jarPath, metadata, catalog.mergedLibraries());
         return new JarAnalysisReport(
                 contents, classes, detectedLibraries, metadata,
-                catalog.mergedLibraries(), catalog.packageMatches(), List.of());
+                libraries, catalog.packageMatches(), List.of(),
+                classAnalysis.unreadableClasses());
     }
 
     /** Serializes the combined analysis report as readable JSON. */
