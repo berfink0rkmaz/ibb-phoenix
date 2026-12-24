@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="tr" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>İBB-Phoenix Stüdyo</title>
+    <link rel="icon" href="data:,">
+    <!-- All files come from src/main/resources/static: no CDN, works without internet. -->
+    <link rel="stylesheet" th:href="@{/css/phoenix.css}">
+    <script th:src="@{/js/theme.js}"></script>
+</head>
+<body>
+<div class="backdrop" aria-hidden="true"></div>
+
+<header th:replace="~{fragments/topbar :: topbar}"></header>
+
+<main class="stage">
+    <!-- Drag & drop upload stage -->
+    <section class="glass-panel upload-stage" aria-labelledby="upload-title">
+        <div class="section-heading">
+            <h1 id="upload-title">JAR Kurtarma</h1>
+            <p class="muted">Eski bir <code>.jar</code> dosyasını kaynak koda çevirip derlenebilir bir Maven projesi olarak geri kazanın.</p>
+        </div>
+
+        <form id="upload-form" class="upload-grid" novalidate>
+            <div class="drop-zone" id="drop-zone" tabindex="0" role="button"
+                 aria-describedby="drop-hint">
+                <input type="file" id="file-input" name="file" accept=".jar" hidden>
+                <div class="drop-empty" id="drop-empty">
+                    <span class="drop-icon" aria-hidden="true">⇪</span>
+                    <strong>JAR dosyasını buraya sürükleyin</strong>
+                    <span class="muted">veya <span class="link-text">bilgisayardan seçin</span></span>
+                    <span class="muted small" id="drop-hint">Yalnızca .jar, en fazla 200 MB</span>
+                </div>
+                <dl class="file-info" id="file-info" hidden>
+                    <div><dt>Dosya</dt><dd id="file-name"></dd></div>
+                    <div><dt>Boyut</dt><dd id="file-size"></dd></div>
+                    <div><dt>SHA-256</dt><dd class="mono" id="file-sha"></dd></div>
+                    <button type="button" class="link-button" id="file-change">Başka dosya seç</button>
+                </dl>
+            </div>
+
+            <div class="upload-options">
+                <fieldset class="option-group">
+                    <legend>Çalışma profili</legend>
+                    <!-- th:each repeats the label for every profile the controller passed in. -->
+                    <label class="option-card" th:each="profile, loop : ${profiles}">
+                        <input type="radio" name="profile" th:value="${profile.name()}" th:checked="${loop.first}">
+                        <span class="option-title" th:text="${profile.label()}">Tam Kurtarma</span>
+                        <span class="option-desc muted small" th:if="${profile.name() == 'FULL'}">
+                            Decompile, pom.xml, mvn clean compile ve özet rapor
+                        </span>
+                        <span class="option-desc muted small" th:unless="${profile.name() == 'FULL'}">
+                            ~2 saniye: yalnızca arşiv ve bytecode analizi
+                        </span>
+                    </label>
+                </fieldset>
+
+                <fieldset class="option-group">
+                    <legend>Decompiler motoru</legend>
+                    <div class="segmented">
+                        <label th:each="engine, loop : ${decompilers}">
+                            <input type="radio" name="decompiler" th:value="${engine.value()}" th:checked="${loop.first}">
+                            <span th:text="${engine.label()}">CFR</span>
+                        </label>
+                    </div>
+                </fieldset>
+
+                <p class="form-error" id="upload-error" role="alert" hidden></p>
+                <button type="submit" class="primary-button" id="start-button" disabled>Kurtarmayı Başlat →</button>
+            </div>
+        </form>
+    </section>
+
+    <section th:replace="~{fragments/recent :: recent}"></section>
+</main>
+
+<div th:replace="~{fragments/progress :: progress}"></div>
+
+<script th:src="@{/js/topbar.js}" defer></script>
+<script th:src="@{/js/progress.js}" defer></script>
+<script th:src="@{/js/upload.js}" defer></script>
+</body>
+</html>

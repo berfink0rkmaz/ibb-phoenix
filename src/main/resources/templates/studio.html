@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="tr" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="${job != null} ? |${job.fileName()} · İBB-Phoenix Stüdyo| : 'İBB-Phoenix Stüdyo'">İBB-Phoenix Stüdyo</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" th:href="@{/css/phoenix.css}">
+    <script th:src="@{/js/theme.js}"></script>
+</head>
+<body>
+<div class="backdrop" aria-hidden="true"></div>
+
+<header th:replace="~{fragments/topbar :: topbar}"></header>
+
+<main class="stage">
+    <!-- Job not found: it never existed or was deleted after one hour. -->
+    <section class="glass-panel studio-message" th:if="${job == null}">
+        <h1>Proje bulunamadı</h1>
+        <p class="muted">Bu iş hiç yok ya da 1 saati geçtiği için silindi.</p>
+        <a class="link-button" th:href="@{/}">← Yeni JAR yükle</a>
+    </section>
+
+    <!-- th:block groups elements without adding a tag of its own to the page. -->
+    <th:block th:if="${job != null}">
+        <section class="glass-panel studio-header">
+            <div class="studio-title">
+                <a class="link-button small" th:href="@{/}">← Yüklemeye dön</a>
+                <h1 class="mono" th:text="${job.fileName()}">app.jar</h1>
+                <span class="muted small" th:text="|${job.startedAt()} · ${job.profile().label()} · ${job.decompiler()}|">
+                    14:05 · Tam Kurtarma · CFR
+                </span>
+            </div>
+            <div class="studio-actions">
+                <!-- @{...(id=${...})} fills {id} in the link from a variable. -->
+                <a class="icon-button" th:if="${hasProject}"
+                   th:href="@{/web/jobs/{id}/report.md(id=${job.id()})}" download>Rapor (.md)</a>
+                <button type="button" class="icon-button" disabled title="Java yükseltme stüdyosu sonraki adımlarda">
+                    Java 21'e Yükselt →
+                </button>
+                <a class="primary-button" th:if="${hasProject}"
+                   th:href="@{/web/jobs/{id}/project.zip(id=${job.id()})}" download>ZIP İndir</a>
+            </div>
+        </section>
+
+        <section class="glass-panel studio-message" th:if="${scorecard == null}">
+            <p th:if="${job.status().name() == 'FAILED'}">Bu iş hata ile bittiği için karne oluşturulamadı.</p>
+            <p th:unless="${job.status().name() == 'FAILED'}">İş henüz bitmedi; bitince bu sayfayı yenileyin.</p>
+        </section>
+
+        <!-- th:with gives the score card a short local name, "s", inside this section. -->
+        <section class="bento" th:if="${scorecard != null}" th:with="s=${scorecard}" aria-label="Başarı karnesi">
+
+            <!-- 1. Compilation ring -->
+            <article class="glass-panel bento-card" id="card-compile">
+                <h2 class="card-label">Derleme</h2>
+                <th:block th:if="${s.compiled()}">
+                    <div class="ring" th:style="|--rate: ${s.successRate()}|"
+                         th:classappend="${s.successRate() >= 90} ? 'ring-ok' : (${s.successRate() >= 50} ? 'ring-warn' : 'ring-error')"
+                         role="img" th:attr="aria-label=|%${s.successRate()}, ${s.compiledClasses()}/${s.totalClasses()} sınıf derlendi|">
+                        <span class="ring-value" th:text="|%${s.successRate()}|">%95</span>
+                    </div>
+                    <p class="card-main"><span data-testid="compiled" th:text="${s.compiledClasses()}">41</span>/<span
+                            data-testid="total" th:text="${s.totalClasses()}">43</span> sınıf derlendi</p>
+                    <p class="muted small" id="card-compile-detail" th:text="|Maven: ${s.buildStatus()} · ${s.manualActions()} madde elle incelenmeli|">
+                        Maven: SUCCESS
+                    </p>
+                </th:block>
+                <p class="muted" th:unless="${s.compiled()}">Hızlı röntgende derleme yapılmaz.</p>
+            </article>
+
+            <!-- 2. Java version -->
+            <article class="glass-panel bento-card" id="card-java">
+                <h2 class="card-label">Java sürümü</h2>
+                <p class="card-big" th:text="${s.mainJavaVersion()}">Java 8</p>
+                <p class="muted small" th:if="${s.targetRelease() > 0}"
+                   th:text="|pom.xml hedefi: Java ${s.targetRelease()}|">pom.xml hedefi: Java 8</p>
+                <ul class="chip-list">
+                    <li class="chip" th:each="v : ${s.javaVersions()}" th:text="|${v.javaVersion()}: ${v.classes()} sınıf|">Java 8: 43 sınıf</li>
+                </ul>
+            </article>
+
+            <!-- 3. Dependency distribution -->
+            <article class="glass-panel bento-card" id="card-deps">
+                <h2 class="card-label">Bağımlılıklar</h2>
+                <p class="card-main"><span th:text="${s.librariesTotal()}">30</span> kütüphane</p>
+                <div class="dep-bar" th:if="${s.librariesTotal() > 0}" aria-hidden="true">
+                    <span class="dep-found" th:style="|flex-grow: ${s.librariesFound()}|"></span>
+                    <span class="dep-unverified" th:style="|flex-grow: ${s.librariesUnverified()}|"></span>
+                    <span class="dep-missing" th:style="|flex-grow: ${s.librariesNotFound()}|"></span>
+                </div>
+                <ul class="legend">
+                    <li><span class="dot dep-found"></span>Artifactory'de bulundu <strong data-testid="found" th:text="${s.librariesFound()}">25</strong></li>
+                    <li><span class="dot dep-unverified"></span>Doğrulanamadı <strong data-testid="unverified" th:text="${s.librariesUnverified()}">3</strong></li>
+                    <li><span class="dot dep-missing"></span>Bulunamadı <strong data-testid="not-found" th:text="${s.librariesNotFound()}">2</strong></li>
+                </ul>
+                <p class="muted small" th:if="${s.compiled()}"
+                   th:text="|Sürümü BOM / POM'dan tamamlanan: ${s.librariesVersionCompleted()} · lib/'e alınan JAR: ${s.librariesCopiedToLib()}|">
+                    Sürümü BOM / POM'dan tamamlanan: 4 · lib/'e alınan JAR: 2
+                </p>
+            </article>
+
+            <!-- 4. Detected technologies -->
+            <article class="glass-panel bento-card" id="card-tech">
+                <h2 class="card-label">Tespit edilen teknolojiler</h2>
+                <p class="muted" th:if="${#lists.isEmpty(s.technologies())}">Bilinen bir framework bulunamadı.</p>
+                <ul class="chip-list">
+                    <li class="chip chip-accent" th:each="tech : ${s.technologies()}" th:text="${tech}">Spring Boot</li>
+                </ul>
+            </article>
+        </section>
+
+        <p class="glass-panel studio-summary" th:if="${scorecard != null and scorecard.compiled()}"
+           th:text="${scorecard.compilationSummary()}">43 sınıf bulundu; 41 tanesi derlendi.</p>
+
+        <!-- Code studio. Only a full recovery has project files to show. -->
+        <section class="glass-panel studio-message muted" th:if="${!hasProject and scorecard != null and !scorecard.compiled()}">
+            Hızlı röntgende Maven projesi üretilmediği için kod stüdyosu açılmaz.
+        </section>
+
+        <section class="glass-panel workspace" id="workspace" th:if="${hasProject}"
+                 th:data-job-id="${job.id()}" aria-label="Kod stüdyosu">
+            <nav class="studio-tabs" role="tablist" aria-label="Stüdyo sekmeleri">
+                <button type="button" class="studio-tab active" role="tab" aria-selected="true"
+                        id="tab-button-code" aria-controls="tab-code" data-tab="code">Kod Stüdyosu</button>
+                <button type="button" class="studio-tab" role="tab" aria-selected="false"
+                        id="tab-button-compare" aria-controls="tab-compare" data-tab="compare">CFR ↔ Vineflower</button>
+                <button type="button" class="studio-tab" role="tab" aria-selected="false" disabled title="Sonraki adımlarda">Bağımlılıklar</button>
+                <button type="button" class="studio-tab" role="tab" aria-selected="false" disabled title="Sonraki adımlarda">Bytecode</button>
+                <button type="button" class="studio-tab" role="tab" aria-selected="false" disabled title="Sonraki adımlarda">Çözüm Merkezi</button>
+            </nav>
+
+            <div class="code-studio tab-panel" id="tab-code" role="tabpanel" aria-labelledby="tab-button-code">
+                <aside class="tree-panel" aria-label="Proje ağacı">
+                    <input type="search" id="tree-search" class="tree-search" placeholder="Dosya ara…" autocomplete="off">
+                    <div class="tree-toggles">
+                        <label class="toggle"><input type="checkbox" id="tree-compact" checked> Kompakt Paket</label>
+                        <label class="toggle"><input type="checkbox" id="tree-errors"> <span class="dot dot-error"></span>Sadece Hatalılar</label>
+                    </div>
+                    <div id="tree" class="tree" role="tree" aria-busy="true">
+                        <p class="muted small">Ağaç yükleniyor…</p>
+                    </div>
+                </aside>
+
+                <section class="editor-panel" id="editor-panel" aria-label="Kod editörü">
+                    <div class="editor-bar">
+                        <div id="editor-tabs" class="editor-tabs" role="tablist" aria-label="Açık dosyalar"></div>
+                        <select id="method-jump" class="method-jump" aria-label="Metoda atla" title="Açık .java dosyasındaki sınıf ve metotlar; seçince o satıra gider" hidden></select>
+                        <button type="button" id="editor-fullscreen" class="icon-button small"
+                                title="Editörü tam ekran yap (Windows: F11; Mac: bu düğme). Çıkmak için tekrar bas veya Esc." aria-pressed="false">⛶</button>
+                    </div>
+                    <div id="editor-body" class="editor-body" tabindex="0">
+                        <p class="editor-empty muted">Soldaki ağaçtan bir dosya seçin. Birden fazla dosya sekmelerde açılır.</p>
+                    </div>
+                </section>
+
+                <aside class="usage-panel" aria-label="Nerede kullanılmış?">
+                    <h2 class="card-label">Nerede Kullanılmış?</h2>
+                    <p id="usage-target" class="usage-target mono small"></p>
+                    <div id="usages" class="usages" aria-live="polite">
+                        <p class="muted small">Bir .java dosyası açın; sınıfın diğer dosyalardaki kullanımları burada listelenir.</p>
+                    </div>
+                </aside>
+            </div>
+
+            <!-- Tab 2: the job's decompiler next to the other engine, class by class. -->
+            <div class="compare-studio tab-panel" id="tab-compare" role="tabpanel" aria-labelledby="tab-button-compare" hidden>
+                <div class="compare-bar">
+                    <label class="compare-picker">
+                        <span class="card-label">Sınıf</span>
+                        <select id="compare-class" disabled>
+                            <option>Yükleniyor…</option>
+                        </select>
+                    </label>
+                    <p id="compare-reasons" class="compare-reasons small"></p>
+                    <div class="compare-actions">
+                        <span id="compare-legend" class="compare-legend small muted">
+                            <span class="legend-swatch diff-del"></span>Yalnız solda
+                            <span class="legend-swatch diff-add"></span>Yalnız sağda
+                            <span class="legend-swatch diff-mod"></span>Farklı
+                        </span>
+                        <button type="button" id="compare-swap" class="primary-button" disabled>Değiştir &amp; Yeniden Derle</button>
+                        <button type="button" id="compare-fullscreen" class="icon-button small"
+                                title="Karşılaştırmayı tam ekran yap. Çıkmak için tekrar bas veya Esc." aria-pressed="false">⛶</button>
+                    </div>
+                </div>
+                <p id="compare-status" class="compare-status small muted" role="status">
+                    İkinci decompiler hazırlanıyor…
+                </p>
+                <div class="compare-panes">
+                    <section class="compare-pane">
+                        <header class="compare-pane-header mono small" id="compare-left-title">CFR</header>
+                        <div class="compare-code" id="compare-left" tabindex="0"></div>
+                    </section>
+                    <section class="compare-pane">
+                        <header class="compare-pane-header mono small" id="compare-right-title">Vineflower</header>
+                        <div class="compare-code" id="compare-right" tabindex="0"></div>
+                    </section>
+                </div>
+            </div>
+        </section>
+    </th:block>
+</main>
+
+<script th:src="@{/js/topbar.js}" defer></script>
+<!-- highlight.js is served from this application (static/vendor), never from a CDN. -->
+<script th:src="@{/vendor/highlight/highlight.min.js}" defer></script>
+<script th:src="@{/vendor/highlight/properties.min.js}" defer></script>
+<script th:src="@{/js/editor.js}" defer></script>
+<script th:src="@{/js/compare.js}" defer></script>
+</body>
+</html>

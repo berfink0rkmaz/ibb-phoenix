@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="tr">
+<body>
+<!-- Live progress window. progress.js fills it from the job's Server-Sent Events. -->
+<div class="modal-backdrop" id="progress-modal" th:fragment="progress" hidden>
+    <div class="progress-window glass-panel" role="dialog" aria-modal="true" aria-labelledby="pw-title">
+        <header class="pw-header">
+            <div>
+                <h2 id="pw-title">Kurtarma ilerlemesi</h2>
+                <span class="muted small mono" id="pw-file"></span>
+            </div>
+            <div class="pw-actions">
+                <button type="button" class="icon-button" id="pw-maximize" aria-pressed="false"
+                        title="Tam ekran">⤢</button>
+                <button type="button" class="icon-button" id="pw-close" title="Kapat (iş arka planda sürer)">✕</button>
+            </div>
+        </header>
+
+        <div class="pw-summary">
+            <div class="stat"><span class="stat-label">Arşiv tipi</span><span class="stat-value" id="pw-archive">…</span></div>
+            <div class="stat"><span class="stat-label">Uygulama sınıfı</span><span class="stat-value" id="pw-classes">…</span></div>
+            <div class="stat"><span class="stat-label">Loader temizlendi</span><span class="stat-value" id="pw-loader">…</span></div>
+            <div class="stat"><span class="stat-label">Geçen süre</span><span class="stat-value mono" id="pw-timer">00:00.0</span></div>
+        </div>
+
+        <ol class="pw-stages" id="pw-stages"></ol>
+
+        <div class="pw-console-wrap">
+            <div class="pw-console-header">
+                <span>Maven konsolu</span>
+                <span class="pw-status-wrap">
+                    <span class="muted small" id="pw-status">Bağlanıyor…</span>
+                    <a class="primary-button small" id="pw-studio" href="#" hidden>Stüdyoda Aç →</a>
+                </span>
+            </div>
+            <pre class="pw-console" id="pw-console" aria-live="off"></pre>
+        </div>
+    </div>
+</div>
+</body>
+</html>

@@ -17,13 +17,14 @@ Artifactory deposundan bağımlılık çeken, IntelliJ'de açılabilen bir Maven
 2. [Gereksinimler](#gereksinimler)
 3. [Kullanım: komut satırı](#kullanım-komut-satırı)
 4. [Kullanım: REST API](#kullanım-rest-api)
-5. [Üretilen proje ve raporlar](#üretilen-proje-ve-raporlar)
-6. [Artifactory ve settings.xml](#artifactory-ve-settingsxml)
-7. [Ayarlar](#ayarlar)
-8. [Neler yapabilir](#neler-yapabilir)
-9. [Neler yapamaz](#neler-yapamaz)
-10. [Sorun giderme](#sorun-giderme)
-11. [Geliştiriciler için](#geliştiriciler-için)
+5. [Kullanım: web stüdyosu](#kullanım-web-stüdyosu)
+6. [Üretilen proje ve raporlar](#üretilen-proje-ve-raporlar)
+7. [Artifactory ve settings.xml](#artifactory-ve-settingsxml)
+8. [Ayarlar](#ayarlar)
+9. [Neler yapabilir](#neler-yapabilir)
+10. [Neler yapamaz](#neler-yapamaz)
+11. [Sorun giderme](#sorun-giderme)
+12. [Geliştiriciler için](#geliştiriciler-için)
 
 ## Hızlı başlangıç
 
@@ -58,6 +59,14 @@ bölümünde.
 > Nedeni [Artifactory ve settings.xml](#artifactory-ve-settingsxml) bölümünde.
 
 Üretilen `/tmp/ilk-deneme` klasörünü IntelliJ IDEA'da **File → Open** ile açabilirsin.
+
+Aynı işi tarayıcıdan yapmak için sunucuyu başlat ve `http://localhost:8080` adresini aç:
+
+```bash
+./bin/ibb-phoenix --phoenix.mode=server
+```
+
+Ayrıntısı [Kullanım: web stüdyosu](#kullanım-web-stüdyosu) bölümünde.
 
 ## Gereksinimler
 
@@ -198,6 +207,119 @@ birkaç dakikaya kadar sürebilir.
 | Analiz veya proje üretimi sırasında beklenmeyen hata | `500` |
 
 Yüklenen dosyalar geçici bir klasöre yazılır ve iş bitince silinir.
+
+## Kullanım: web stüdyosu
+
+Sunucu modunda (`--phoenix.mode=server`) `http://localhost:8080` adresinde bir web
+arayüzü de açılır. Arayüz Thymeleaf ile yazılmıştır. Bütün CSS, JavaScript ve kod
+renklendirme dosyaları (`highlight.js`) uygulamanın içindedir; sayfa internetten
+hiçbir şey indirmez, kurum ağında internetsiz çalışır.
+
+```bash
+mvn package
+./bin/ibb-phoenix --phoenix.mode=server
+# ya da: java -jar target/ibb-phoenix.jar --phoenix.mode=server
+```
+
+> Kurum ağı dışında denerken sona
+> `--phoenix.artifactory.base-url=https://repo.maven.apache.org/maven2` ekle.
+
+### Üst bar
+
+- **Koyu / açık tema** düğmesi. Seçim tarayıcıda saklanır.
+- **Artifactory rozeti**: Sayfa açıldıktan sonra depoya küçük bir istek atılır ve
+  sonuç (erişilebilir mi, kaç ms) rozette gösterilir. Depo yavaşsa sayfa beklemez.
+- "Java Yükseltme", "Sınıf veya komut ara (Ctrl+K)" ve "Geçmiş" alanları sonraki
+  geliştirme adımlarında doldurulacaktır.
+
+### JAR yükleme ve canlı ilerleme
+
+1. JAR dosyasını sürükleyip bırak ya da "Dosya seç" ile seç. Yalnızca `.jar` kabul edilir.
+2. Profil seç:
+   - **Tam Kurtarma & Maven Derlemesi**: analiz, decompile, proje üretimi, derleme ve rapor.
+   - **Hızlı Röntgen**: yalnızca arşiv ve bytecode analizi; proje üretilmez.
+3. Decompiler motorunu seç (CFR veya Vineflower) ve başlat.
+
+İlerleme penceresi 6 aşamayı (Arşiv, Analiz, Decompile, Proje, Derleme, Rapor) canlı
+gösterir. Bilgiler sunucudan Server-Sent Events ile gelir. Üstte arşiv tipi (Spring Boot
+Fat-JAR / Standart JAR), uygulama sınıfı sayısı, ayıklanan Spring Boot yükleyici sınıfı
+sayısı ve geçen süre görünür. Alttaki konsolda `mvn -B clean compile` çıktısı satır satır
+akar. Pencere sağ alt köşesinden büyütülebilir veya tam ekran yapılabilir.
+
+"Son 1 saat" kartı biten ve süren işleri listeler. İşler sunucunun belleğinde tutulur;
+her iş 1 saat sonra klasörüyle birlikte silinir (`phoenix.web.job-retention`). Sunucu
+yeniden başlatılınca liste boşalır. Aynı anda en fazla 2 iş çalışır, fazlası sırada
+bekler (`phoenix.web.max-parallel-jobs`).
+
+### Stüdyo: başarı karnesi ve indirme
+
+Biten bir işte "Stüdyoda Aç →" düğmesi `/studio/{id}` sayfasını açar. Üstte 4 kart vardır:
+
+| Kart | Gösterdiği |
+|---|---|
+| Derleme | Dairesel halka: derlenen sınıf yüzdesi ve `41/43 sınıf derlendi` gibi sayılar. |
+| Java sürümü | En çok kullanılan bytecode sürümü, sürüm başına sınıf sayısı ve `pom.xml` hedefi. |
+| Bağımlılıklar | Artifactory'de bulunan, doğrulanamayan ve bulunamayan kütüphane dağılımı. |
+| Tespit edilen teknolojiler | Uygulama kodunun kullandığı framework aileleri. |
+
+Kartlardaki sayılar `summary-report.md` ile aynı kaynaktan gelir. **Rapor (.md)** düğmesi
+bu raporu, **ZIP İndir** düğmesi üretilen projeyi (`target/` hariç) indirir. Hızlı
+röntgen işlerinde proje olmadığı için bu iki düğme ve kod sekmeleri görünmez.
+
+### Sekme 1: Kod Stüdyosu
+
+- **Proje ağacı (solda):** Dosya arama kutusu, tek alt klasörlü paketleri tek satırda
+  birleştiren **Kompakt Paket** anahtarı ve yalnızca sorunlu dosyaları gösteren
+  **Sadece Hatalılar** filtresi. Kırmızı sayı derleme hatası, turuncu sayı decompile
+  uyarısı sayısıdır. `target/` klasörü gösterilmez.
+- **Kod editörü (ortada):** Tıklanan dosya editörde yeni bir sekmede açılır; birden çok
+  dosya yan yana açılabilir. Dosyaya sağ tıklayıp "Yeni sekmede aç" (veya Cmd/Ctrl+tık)
+  denirse tarayıcının yeni sekmesinde açılır. `.java` dosyalarında **Metoda atla** menüsü
+  sınıf ve metotları listeler. **⛶** düğmesi editörü tam ekran yapar (Windows'ta F11 de
+  çalışır; Mac'te F11 sistem kısayolu olduğu için düğmeyi kullan). 2 MB'tan büyük ve
+  ikili (binary) dosyalar açılmaz.
+- **Satır içi derleme hataları:** javac hatası olan satır kırmızı işaretlenir, hata
+  mesajı satırın hemen altında kutu içinde gösterilir.
+- **Nerede Kullanılmış? (sağda):** Açık `.java` dosyasındaki sınıfın diğer dosyalardaki
+  kullanımları **IMPORT**, **ALAN ENJEKSİYONU** ve **METOT ÇAĞRISI** olarak gruplanır.
+  Bir kullanıma tıklanınca o dosya ilgili satırda açılır; sayfa kaymaz. Arama tam bir
+  Java ayrıştırıcısı değildir: satır satır desen eşleştirir, yorumları ve metin
+  sabitlerini atlar. `import paket.*` kullanan nadir durumlarda aynı adlı başka bir
+  sınıfı da sayabilir.
+
+### Sekme 2: CFR ↔ Vineflower
+
+- Sekme ilk açıldığında, işte seçilmeyen ikinci motor aynı JAR'ı arka planda bir kez
+  çevirir (büyük JAR'larda birkaç dakika sürebilir).
+- **Sınıf seçici:** İncelenmesi gereken sınıflar (bir motorun çeviremediği, dosya
+  üretmediği veya derleme hatası olan sınıflar) listenin başında **⚠ İnceleme Önerilir**
+  grubunda, nedenleriyle gösterilir.
+- **Yan yana karşılaştırma:** Solda işin motoru, sağda diğer motor. Satırlar
+  eşleştirilir: kırmızı yalnız solda, yeşil yalnız sağda, sarı iki tarafta farklı olan
+  satırdır. İki taraf birlikte kayar.
+- **Bu Sınıfı ... Çıktısıyla Değiştir & Yeniden Derle:** Seçili sınıfın kodu diğer
+  motorun çıktısıyla değiştirilir ve proje Maven ile yeniden derlenir. Karnedeki halka,
+  ağaçtaki hata sayıları, `summary-report.md` ve ZIP yeni sonuca göre güncellenir.
+  Değiştirilen dosyanın ilk hali saklanır; aynı düğme "Geri Al" olarak ilk motora döner.
+
+### Web uç noktaları
+
+Arayüzün kullandığı uç noktalar `/web/jobs` altındadır. Komut satırı ve `POST /analyze`,
+`POST /convert` uçları değişmedi.
+
+| Uç nokta | Ne yapar |
+|---|---|
+| `POST /web/jobs` | JAR'ı yükler ve işi başlatır (`file`, `profile=FULL\|QUICK`, `decompiler`). |
+| `GET /web/jobs/{id}` | İşin durumu ve günlüğü (JSON). |
+| `GET /web/jobs/{id}/events` | Canlı ilerleme (Server-Sent Events). |
+| `GET /web/jobs/{id}/report.md`, `/project.zip` | Rapor ve proje indirme. |
+| `GET /web/jobs/{id}/tree`, `/file?path=` | Proje ağacı ve tek dosyanın metni. |
+| `GET /web/jobs/{id}/errors?path=`, `/usages?path=` | Dosyanın derleme hataları ve sınıfın kullanımları. |
+| `GET /web/jobs/{id}/compare`, `/compare/class?path=` | İki motorun sınıf listesi ve tek sınıfın iki çıktısı. |
+| `POST /web/jobs/{id}/compare/swap?path=&engine=` | Sınıfı seçilen motorun koduyla değiştirir ve yeniden derler. |
+
+Dosya okuyan bütün uçlar istenen yolu `normalize()` edip proje klasörünün içinde kalıp
+kalmadığını (`startsWith`) kontrol eder; `../` ile proje dışına çıkılamaz.
 
 ## Üretilen proje ve raporlar
 
@@ -399,7 +521,10 @@ Ayarlar komut satırında `--ad=değer` biçiminde verilir. Sunucu modunda da ay
 | `phoenix.project-build.timeout-seconds` | `180` | Üretilen projenin derlenmesi için süre sınırı (saniye). |
 | `phoenix.maven.executable` | Windows'ta `mvn.cmd`, diğerlerinde `mvn` | Maven `PATH`'te değilse tam yolu verilir. |
 | `phoenix.maven.local-repository` | (boş) | Verilirse üretilen proje bu yerel Maven deposunu kullanır (testler için). |
-| `phoenix.mode` | (boş) | `server` verilirse REST sunucusu başlar. |
+| `phoenix.mode` | (boş) | `server` verilirse REST sunucusu ve web stüdyosu başlar. |
+| `phoenix.web.max-parallel-jobs` | `2` | Web stüdyosunda aynı anda çalışabilecek iş sayısı. |
+| `phoenix.web.job-retention` | `PT1H` | Web işlerinin ve klasörlerinin saklanma süresi (ISO-8601 süre). |
+| `phoenix.web.work-directory` | geçici klasör altında `ibb-phoenix-web` | Web işlerinin yüklenen JAR'ı ve üretilen projesi için çalışma klasörü. |
 | `server.port` | `8080` | Sunucu portu. |
 | `spring.servlet.multipart.max-file-size` | `200MB` | REST ile yüklenebilecek en büyük dosya. `max-request-size` ile birlikte değiştirilmelidir. |
 
@@ -493,6 +618,9 @@ Bu sınırları bilmek, sonucu doğru yorumlamak için önemlidir:
   bölümünün elle eklenmesi gerekir.
 - **Proje çalıştırılabilir bir JAR üretmez.** Üretilen `pom.xml` derleme içindir;
   Spring Boot uygulamaları için `spring-boot-maven-plugin` elle eklenmelidir.
+- **Web stüdyosu WAR dosyası kabul etmez.** Yalnızca `.jar` yüklenebilir.
+- **Web stüdyosundaki işler kalıcı değildir.** Sunucu yeniden başlatılınca veya 1 saat
+  dolunca iş ve klasörü silinir. Kalıcı sonuç için ZIP'i indir.
 
 ## Sorun giderme
 
@@ -507,6 +635,9 @@ Bu sınırları bilmek, sonucu doğru yorumlamak için önemlidir:
 | Raporda `Maven koordinatı bulunamadı; depoda aranamadı.` | Ağ sorunu değil. Kütüphanenin `groupId`/`artifactId`'si bulunamadığı için depoya hiç sorulmadı. Ayrıntısı [Artifactory ve settings.xml](#artifactory-ve-settingsxml) bölümünde. |
 | IntelliJ bağımlılıkları indiremiyor | [settings.xml](#2-üretilen-projenin-derlenmesi-settingsxml) bölümündeki IntelliJ ayarını yap. |
 | `curl: showing headers and --remote-header-name cannot be combined` | `-i` ile `-J` birlikte kullanılamaz. Başlıklar için `-D -` kullan. |
+| `localhost:8080` açılmıyor veya eski sayfa geliyor | `target/ibb-phoenix.jar` eski olabilir. `mvn package -DskipTests` ile yeniden derleyip sunucuyu yeniden başlat. |
+| Web stüdyosunda F11 çalışmıyor (Mac) | F11 macOS'ta sistem kısayoludur. Editördeki ⛶ düğmesini kullan. |
+| Safari tam ekrandayken Esc Safari'yi de küçültüyor | Safari'nin kendi davranışıdır, sayfa engelleyemez. Editördeki "✕ Tam ekrandan çık" düğmesini kullan. |
 | REST'te `413` | Dosya 200 MB'tan büyük. Sunucuyu `--spring.servlet.multipart.max-file-size=500MB --spring.servlet.multipart.max-request-size=500MB` ile başlat. |
 
 ## Geliştiriciler için
@@ -542,7 +673,12 @@ src/main/java/tr/ibb/phoenix/
 ├── api/        REST uç noktaları (POST /analyze, POST /convert)
 ├── archive/    JAR içeriği, metadata, kaynaklar ve iç JAR taraması
 ├── cli/        Komut satırı argümanları ve ibb-phoenix komutunun çalıştırılması
-└── decompile/  CFR ve Vineflower adaptörleri ile sonuç modelleri
+├── decompile/  CFR ve Vineflower adaptörleri ile sonuç modelleri
+└── web/        Thymeleaf web stüdyosu: sayfalar, iş yönetimi, SSE, ağaç, karşılaştırma
+
+src/main/resources/
+├── templates/  Thymeleaf sayfaları (index.html, studio.html) ve parçaları (fragments/)
+└── static/     css/phoenix.css, js/*.js ve vendor/highlight (yerel highlight.js 11.13.0)
 ```
 
 ### Akış
@@ -578,6 +714,18 @@ src/main/java/tr/ibb/phoenix/
   (`ProjectSummaryReportGenerator`).
 - CLI (`PhoenixCliRunner`) ve REST (`ConversionController`) aynı
   `RecoveredProjectGenerator`'ı kullanır; `AnalysisController` yalnızca analizi çalıştırır.
+- Web stüdyosu (`web/` paketi) da aynı `RecoveredProjectGenerator`'ı kullanır.
+  `RecoveryListener` ile her aşamanın başlangıcı, sonu ve Maven'ın satırları dinlenir
+  (`MavenProjectCompiler` derleme günlüğünü 200 ms'de bir okur). `WebJobService` işleri
+  arka planda çalıştırır, `WebJobStore` 1 saatlik geçmişi tutar, `WebJob` olayları
+  `SseEmitter` ile tarayıcıya gönderir. `PhoenixWebController` sayfaları,
+  `PhoenixWebJobController` JSON ve indirme uçlarını sunar.
+- Stüdyo servisleri: `Scorecard` (4 kart, `ProjectSummaryReport`'tan),
+  `ProjectTreeBuilder` ve `FileMarkers` (ağaç ve hata sayıları),
+  `SourceCrossReferenceService` ("Nerede Kullanılmış?"), `DecompilerDiffService`
+  (ikinci motor, sınıf değiştirme ve yeniden derleme), `ProjectFiles` (yol güvenliği).
+- `ApiExceptionHandler` yalnızca `tr.ibb.phoenix.api` paketine uygulanır
+  (`basePackages`), böylece REST hata cevapları Thymeleaf sayfalarını etkilemez.
 
 ### Test JAR'ları
 

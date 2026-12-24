@@ -4,12 +4,14 @@ import org.springframework.stereotype.Component;
 import tr.ibb.phoenix.archive.JarResourceExtractor;
 import tr.ibb.phoenix.decompile.DecompilationResult;
 import tr.ibb.phoenix.decompile.DecompilationWorkspace;
+import tr.ibb.phoenix.decompile.Decompiler;
 import tr.ibb.phoenix.decompile.DecompilerSelector;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Objects;
 
 /** Builds the IntelliJ-friendly Maven project structure around a source JAR. */
 @Component
@@ -41,12 +43,23 @@ public class RecoveredProjectGenerator {
 
     /** Analyzes, decompiles and assembles the JAR into a new Maven project folder. */
     public RecoveredProjectResult generate(Path inputJar, Path outputDirectory) throws IOException {
+        return generate(inputJar, outputDirectory, decompilerSelector.getSelectedDecompiler(), RecoveryListener.NONE);
+    }
+
+    /**
+     * Same as {@link #generate(Path, Path)}, but with the engine chosen by the caller and with
+     * progress reported to {@code listener} (stages ANALYSIS to REPORT and Maven's output lines).
+     */
+    public RecoveredProjectResult generate(
+            Path inputJar, Path outputDirectory, Decompiler decompiler, RecoveryListener listener) throws IOException {
         if (inputJar == null || !Files.isRegularFile(inputJar)) {
             throw new IOException("JAR file does not exist: " + inputJar);
         }
         if (outputDirectory == null) {
             throw new IllegalArgumentException("Output directory must not be null");
         }
+        Objects.requireNonNull(decompiler, "decompiler must not be null");
+        Objects.requireNonNull(listener, "listener must not be null");
 
         Path projectRoot = outputDirectory.toAbsolutePath().normalize();
         prepareOutputDirectory(projectRoot);
@@ -54,24 +67,48 @@ public class RecoveredProjectGenerator {
         Files.createDirectories(projectRoot.resolve("src/main/resources"));
         Files.createDirectories(projectRoot.resolve("lib"));
 
+        listener.stageStarted(RecoveryStage.ANALYSIS);
         JarAnalysisReport report = analysisService.analyze(inputJar);
+        listener.stageFinished(RecoveryStage.ANALYSIS, report.classes().size() + " sınıf okundu, "
+                + report.libraryCatalog().size() + " kütüphane bulundu");
+
+        listener.stageStarted(RecoveryStage.DECOMPILE);
         // The decompiler sees only the application classes; the JAR's libraries are passed as
         // references. The workspace's temporary files are deleted when the block ends.
         DecompilationResult decompilation;
         try (DecompilationWorkspace workspace = DecompilationWorkspace.prepare(inputJar)) {
-            decompilation = decompilerSelector.getSelectedDecompiler()
-                    .decompile(workspace.input(), projectRoot);
+            decompilation = decompiler.decompile(workspace.input(), projectRoot);
         }
+        listener.stageFinished(RecoveryStage.DECOMPILE, decompilation.decompilerName() + ": "
+                + decompilation.generatedFiles().size() + " dosya, "
+                + decompilation.errors().size() + " hata");
+
+        listener.stageStarted(RecoveryStage.PROJECT);
         report = report.withDecompilationErrors(decompilation.errors());
         List<String> copiedResources = resourceExtractor.copyResources(inputJar, projectRoot);
         ProjectDescriptor descriptor = descriptorGenerator.generate(inputJar, report, projectRoot);
         Files.writeString(projectRoot.resolve("analysis-report.json"), analysisService.toJson(report));
         writeProjectFiles(projectRoot, inputJar, decompilation);
         settingsWriter.write(projectRoot);
-        MavenBuildResult buildResult = buildRunner.cleanCompile(projectRoot);
+        listener.stageFinished(RecoveryStage.PROJECT, "pom.xml, settings.xml ve "
+                + copiedResources.size() + " kaynak dosya yazıldı");
+
+        listener.stageStarted(RecoveryStage.BUILD);
+        listener.log("$ mvn -B clean compile");
+        MavenBuildResult buildResult = buildRunner.cleanCompile(projectRoot, listener::log);
+        String buildDetail = "Maven: " + buildResult.status() + " (" + buildResult.elapsedMillis() / 1000 + " sn)";
+        if (buildResult.successful()) {
+            listener.stageFinished(RecoveryStage.BUILD, buildDetail);
+        } else {
+            listener.stageFailed(RecoveryStage.BUILD, buildDetail);
+        }
+
+        listener.stageStarted(RecoveryStage.REPORT);
         ProjectSummaryReport summaryReport = summaryReportGenerator.generate(
                 projectRoot, report, decompilation, buildResult);
         summaryReportGenerator.write(projectRoot, summaryReport);
+        listener.stageFinished(RecoveryStage.REPORT, summaryReport.compiledClasses() + "/"
+                + summaryReport.totalClasses() + " sınıf derlendi");
 
         return new RecoveredProjectResult(
                 projectRoot, report, decompilation, copiedResources, descriptor, buildResult, summaryReport);

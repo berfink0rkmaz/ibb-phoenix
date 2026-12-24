@@ -3,16 +3,24 @@ package tr.ibb.phoenix.analysis;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.SeekableByteChannel;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 /** Executes Maven clean compile for a generated project with a fixed timeout. */
 @Component
 public class MavenProjectCompiler implements ProjectBuildRunner {
+    static final long OUTPUT_POLL_MILLIS = 200;
+
     private final String mavenExecutable;
     private final long timeoutSeconds;
 
@@ -30,6 +38,16 @@ public class MavenProjectCompiler implements ProjectBuildRunner {
     /** Captures Maven output and terminates the build and its child processes on timeout. */
     @Override
     public MavenBuildResult cleanCompile(Path projectDirectory) throws IOException {
+        return cleanCompile(projectDirectory, line -> { });
+    }
+
+    /**
+     * Same as {@link #cleanCompile(Path)}, and passes every output line to {@code outputLines}
+     * while Maven is still running. Maven writes to a log file; the file is read again every
+     * {@value #OUTPUT_POLL_MILLIS} ms for new lines.
+     */
+    @Override
+    public MavenBuildResult cleanCompile(Path projectDirectory, Consumer<String> outputLines) throws IOException {
         Path projectRoot = projectDirectory.toAbsolutePath().normalize();
         if (!Files.isRegularFile(projectRoot.resolve("pom.xml"))) {
             throw new IOException("Generated project has no pom.xml: " + projectRoot);
@@ -49,17 +67,31 @@ public class MavenProjectCompiler implements ProjectBuildRunner {
                         elapsedMillis(startedAt), startFailure.toString());
             }
 
-            boolean finished;
+            LogFileFollower follower = new LogFileFollower(logFile, outputLines);
+            long deadline = startedAt + TimeUnit.SECONDS.toNanos(timeoutSeconds);
+            boolean finished = false;
             try {
-                finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS);
+                while (!finished) {
+                    long remaining = deadline - System.nanoTime();
+                    if (remaining <= 0) {
+                        break;
+                    }
+                    finished = process.waitFor(
+                            Math.min(remaining, TimeUnit.MILLISECONDS.toNanos(OUTPUT_POLL_MILLIS)),
+                            TimeUnit.NANOSECONDS);
+                    follower.readNewLines();
+                }
             } catch (InterruptedException interrupted) {
                 terminate(process);
                 Thread.currentThread().interrupt();
                 throw new IOException("Interrupted while waiting for Maven build", interrupted);
             }
-            String output = Files.readString(logFile);
             if (!finished) {
                 terminate(process);
+            }
+            follower.finish();
+            String output = Files.readString(logFile);
+            if (!finished) {
                 return buildResult(MavenBuildStatus.TIMED_OUT, null, startedAt, output, projectRoot);
             }
             int exitCode = process.exitValue();
@@ -67,6 +99,60 @@ public class MavenProjectCompiler implements ProjectBuildRunner {
                     exitCode, startedAt, output, projectRoot);
         } finally {
             Files.deleteIfExists(logFile);
+        }
+    }
+
+    /** Reads the lines Maven has added to its log file since the last call. */
+    private static final class LogFileFollower {
+        private final Path logFile;
+        private final Consumer<String> outputLines;
+        private final ByteArrayOutputStream partialLine = new ByteArrayOutputStream();
+        private long position;
+
+        LogFileFollower(Path logFile, Consumer<String> outputLines) {
+            this.logFile = logFile;
+            this.outputLines = outputLines;
+        }
+
+        void readNewLines() throws IOException {
+            try (SeekableByteChannel channel = Files.newByteChannel(logFile, StandardOpenOption.READ)) {
+                if (channel.size() <= position) {
+                    return;
+                }
+                channel.position(position);
+                ByteBuffer buffer = ByteBuffer.allocate(8192);
+                int read;
+                while ((read = channel.read(buffer)) > 0) {
+                    position += read;
+                    buffer.flip();
+                    while (buffer.hasRemaining()) {
+                        byte next = buffer.get();
+                        if (next == '\n') {
+                            emit();
+                        } else {
+                            partialLine.write(next);
+                        }
+                    }
+                    buffer.clear();
+                }
+            }
+        }
+
+        /** Reads what is left and passes on a last line that has no line break. */
+        void finish() throws IOException {
+            readNewLines();
+            if (partialLine.size() > 0) {
+                emit();
+            }
+        }
+
+        private void emit() {
+            String line = partialLine.toString(StandardCharsets.UTF_8);
+            partialLine.reset();
+            if (line.endsWith("\r")) {
+                line = line.substring(0, line.length() - 1);
+            }
+            outputLines.accept(line);
         }
     }
 

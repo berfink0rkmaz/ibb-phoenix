@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="tr">
+<body>
+<!-- "Recent projects" card. Rendered inside index.html and on its own by GET /web/jobs/recent. -->
+<section class="glass-panel recent-card" id="recent-card" th:fragment="recent" aria-labelledby="recent-title">
+    <div class="card-header">
+        <h2 id="recent-title">Son Kurtarılan Projeler <span class="muted small">(son 1 saat)</span></h2>
+        <span class="muted small">1 saati geçen geçici klasörler otomatik silinir</span>
+    </div>
+
+    <p class="muted empty-state" th:if="${#lists.isEmpty(recentJobs)}">Son 1 saatte kurtarılan proje yok.</p>
+
+    <ul class="recent-list" th:unless="${#lists.isEmpty(recentJobs)}">
+        <li class="recent-item" th:each="job : ${recentJobs}">
+            <div class="recent-main">
+                <span class="recent-name mono" th:text="${job.fileName()}">app.jar</span>
+                <span class="muted small" th:text="|${job.startedAt()} · ${job.profile().label()} · ${job.decompiler()}|">
+                    14:05 · Tam Kurtarma · CFR
+                </span>
+            </div>
+
+            <!-- th:classappend adds a color class that depends on the job's state. -->
+            <span class="pill" th:if="${job.successRate() != null}"
+                  th:classappend="${job.successRate() >= 90} ? 'pill-ok' : (${job.successRate() >= 50} ? 'pill-warn' : 'pill-error')"
+                  th:title="${job.compiledText()}"
+                  th:text="|%${job.successRate()} başarı|">%95 başarı</span>
+            <span class="pill pill-info" th:if="${job.successRate() == null and job.status().name() == 'SUCCEEDED'}">Röntgen</span>
+            <span class="pill pill-error" th:if="${job.status().name() == 'FAILED'}">Hata</span>
+            <span class="pill pill-neutral" th:unless="${job.finished()}"
+                  th:text="${job.status().name() == 'QUEUED'} ? 'Sırada' : 'Çalışıyor'">Çalışıyor</span>
+
+            <!-- A finished job opens in the studio; a running or failed one opens its progress window. -->
+            <a class="link-button" th:if="${job.status().name() == 'SUCCEEDED'}"
+               th:href="@{/studio/{id}(id=${job.id()})}">Stüdyoda Aç →</a>
+            <button type="button" class="link-button open-job" th:unless="${job.status().name() == 'SUCCEEDED'}"
+                    th:data-job-id="${job.id()}" th:text="${job.finished()} ? 'Günlüğü Aç →' : 'İlerlemeyi Aç →'">İlerlemeyi Aç →</button>
+        </li>
+    </ul>
+</section>
+</body>
+</html>

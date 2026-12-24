@@ -11,8 +11,11 @@ import org.springframework.web.multipart.support.MissingServletRequestPartExcept
 import java.io.IOException;
 import java.util.Map;
 
-/** Turns errors from all REST endpoints into {"error": "..."} JSON answers. */
-@RestControllerAdvice
+/**
+ * Turns errors from the REST endpoints in this package into {"error": "..."} JSON answers.
+ * Limited to {@code tr.ibb.phoenix.api} so the Thymeleaf web pages keep their own error handling.
+ */
+@RestControllerAdvice(basePackages = "tr.ibb.phoenix.api")
 public class ApiExceptionHandler {
     @ExceptionHandler(InvalidUploadException.class)
     public ResponseEntity<Map<String, String>> invalidUpload(InvalidUploadException exception) {

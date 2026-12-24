@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="tr">
+<body>
+<!-- Floating top bar, reused by every studio page with th:replace="~{fragments/topbar :: topbar}". -->
+<header class="topbar glass-panel" th:fragment="topbar">
+    <div class="brand">
+        <span class="brand-mark" aria-hidden="true">◆</span>
+        <span class="brand-name">İBB-Phoenix</span>
+    </div>
+
+    <div class="mode-switch" role="group" aria-label="Çalışma modu">
+        <button type="button" class="mode-option active" data-mode="recover" aria-pressed="true">JAR Kurtarma</button>
+        <button type="button" class="mode-option" data-mode="upgrade" aria-pressed="false">Java Yükseltme</button>
+    </div>
+
+    <!-- Only the look for now; the command palette itself comes with step 9. -->
+    <div class="command-box" title="Komut paleti yakında">
+        <span class="command-icon" aria-hidden="true">⌕</span>
+        <span class="command-placeholder">Sınıf veya komut ara…</span>
+        <kbd>Ctrl</kbd><kbd>K</kbd>
+    </div>
+
+    <div class="topbar-actions">
+        <span class="status-badge checking" id="artifactory-badge" role="status">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span>Artifactory: <span th:text="${artifactoryHost}">sdlc2:8282</span></span>
+            <span class="status-detail" id="artifactory-detail">(kontrol ediliyor)</span>
+        </span>
+
+        <!-- Only the look for now; recent sessions come with step 2. -->
+        <button type="button" class="icon-button" title="Geçmiş oturumlar yakında" disabled>
+            <span aria-hidden="true">⟲</span> Geçmiş
+        </button>
+
+        <button type="button" class="icon-button" id="theme-toggle" aria-label="Koyu ve açık tema arasında geçiş yap">
+            <span class="theme-icon-dark" aria-hidden="true">☾</span>
+            <span class="theme-icon-light" aria-hidden="true">☀</span>
+        </button>
+    </div>
+</header>
+</body>
+</html>

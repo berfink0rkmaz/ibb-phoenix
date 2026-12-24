@@ -8,7 +8,9 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
+import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -64,6 +66,35 @@ class MavenProjectCompilerTest {
         assertEquals(7, error.line());
         assertEquals(12, error.column());
         assertEquals("cannot find symbol; symbol: method missing(); location: class Hello", error.message());
+    }
+
+    @Test
+    void passesOutputLinesWhileMavenIsStillRunning() throws Exception {
+        Path project = projectDirectory();
+        Path marker = temporaryDirectory.resolve("first-line-seen");
+        // The fake Maven prints a line, then waits until the test has seen that line.
+        MavenProjectCompiler compiler = compilerWithCommand(
+                "echo '[INFO] Scanning for projects...'; "
+                        + "i=0; while [ ! -f '" + marker + "' ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done; "
+                        + "printf 'last line without break'; exit 0",
+                10);
+        List<String> lines = new CopyOnWriteArrayList<>();
+
+        MavenBuildResult result = compiler.cleanCompile(project, line -> {
+            lines.add(line);
+            if (line.startsWith("[INFO] Scanning")) {
+                try {
+                    Files.writeString(marker, "seen");
+                } catch (java.io.IOException exception) {
+                    throw new java.io.UncheckedIOException(exception);
+                }
+            }
+        });
+
+        assertEquals(MavenBuildStatus.SUCCESS, result.status());
+        assertEquals(List.of("[INFO] Scanning for projects...", "last line without break"), lines);
+        // The marker was written during the build, so the first line arrived before Maven ended.
+        assertTrue(result.elapsedMillis() < 4000, "line was streamed before the 5 second fallback");
     }
 
     @Test

@@ -39,12 +39,31 @@ public class DecompilerSelector {
             throw new IllegalStateException(
                     "Unknown decompiler '" + selectedName
                             + "'. Available decompilers: "
-                            + decompilers.values().stream()
-                                    .map(Decompiler::getName)
-                                    .sorted()
-                                    .toList());
+                            + availableNames());
         }
         return selected;
+    }
+
+    /**
+     * Returns the engine with the given name, ignoring case and surrounding spaces,
+     * for example "cfr" or "Vineflower". Used when the user picks the engine per job.
+     */
+    public Decompiler getDecompiler(String name) {
+        Objects.requireNonNull(name, "name must not be null");
+        Decompiler decompiler = decompilers.get(normalize(name));
+        if (decompiler == null) {
+            throw new IllegalArgumentException(
+                    "Unknown decompiler '" + name + "'. Available decompilers: " + availableNames());
+        }
+        return decompiler;
+    }
+
+    /** Display names of all engines, sorted, for example [CFR, Vineflower]. */
+    public List<String> availableNames() {
+        return decompilers.values().stream()
+                .map(Decompiler::getName)
+                .sorted()
+                .toList();
     }
 
     private static String normalize(String name) {
