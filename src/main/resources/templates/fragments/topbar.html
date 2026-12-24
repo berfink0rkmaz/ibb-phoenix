@@ -9,15 +9,30 @@
     </div>
 
     <div class="mode-switch" role="group" aria-label="Çalışma modu">
-        <button type="button" class="mode-option active" data-mode="recover" aria-pressed="true">JAR Kurtarma</button>
-        <button type="button" class="mode-option" data-mode="upgrade" aria-pressed="false">Java Yükseltme</button>
+        <!-- activeMode is set by the upgrade pages; every other page is "JAR Kurtarma". -->
+        <a class="mode-option" th:href="@{/}" data-mode="recover"
+           th:classappend="${activeMode != 'upgrade'} ? 'active'"
+           th:attr="aria-current=${activeMode != 'upgrade'} ? 'page' : null">JAR Kurtarma</a>
+        <a class="mode-option" th:href="@{/upgrade}" data-mode="upgrade"
+           th:classappend="${activeMode == 'upgrade'} ? 'active'"
+           th:attr="aria-current=${activeMode == 'upgrade'} ? 'page' : null">Java Yükseltme</a>
     </div>
 
-    <!-- Only the look for now; the command palette itself comes with step 9. -->
-    <div class="command-box" title="Komut paleti yakında">
+    <!-- Opens the command palette (static/js/palette.js); Ctrl+K or ⌘K does the same. -->
+    <button type="button" class="command-box" id="command-box" aria-haspopup="dialog" aria-controls="command-palette">
         <span class="command-icon" aria-hidden="true">⌕</span>
         <span class="command-placeholder">Sınıf veya komut ara…</span>
-        <kbd>Ctrl</kbd><kbd>K</kbd>
+        <kbd class="command-key">Ctrl</kbd><kbd>K</kbd>
+    </button>
+
+    <div class="palette-backdrop" id="command-palette" role="dialog" aria-modal="true" aria-label="Komut paleti" hidden>
+        <div class="palette glass-panel">
+            <input type="text" id="palette-input" class="palette-input" placeholder="Sınıf, sekme veya komut yazın…"
+                   autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true"
+                   aria-controls="palette-results" aria-autocomplete="list">
+            <ul class="palette-results" id="palette-results" role="listbox"></ul>
+            <p class="palette-hint small muted">↑ ↓ ile seçin, Enter ile açın, Esc ile kapatın.</p>
+        </div>
     </div>
 
     <div class="topbar-actions">

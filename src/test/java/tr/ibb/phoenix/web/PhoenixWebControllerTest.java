@@ -143,6 +143,37 @@ class PhoenixWebControllerTest {
     }
 
     @Test
+    void upgradePageOffersOnlyNewerLtsReleasesAndListsRecoveredProjects(@TempDir Path temporaryDirectory) throws Exception {
+        WebJob job = new WebJob("job-8", "legacy-app.jar", 10, "ab", WebJobProfile.FULL, "CFR",
+                temporaryDirectory, Instant.now());
+        Scorecard scorecard = new Scorecard(true, 41, 43, "FAILED", "özet", 5, "Java 11",
+                List.of(new Scorecard.VersionCount("Java 11", 43)), 11, 25, 2, 3, 4, 2, List.of());
+        job.succeed(new WebJobViews.JobResult(41, 43, "FAILED"), scorecard, temporaryDirectory);
+        when(jobStore.find("job-8")).thenReturn(java.util.Optional.of(job));
+        when(jobStore.recent()).thenReturn(List.of(job));
+
+        String page = mockMvc.perform(get("/upgrade/job-8").param("target", "21"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertTrue(page.contains("data-job-id=\"job-8\""));
+        assertTrue(page.contains("Java 11</strong>"), "the current target is shown");
+        assertTrue(Pattern.compile("value=\"11\"[^>]*disabled").matcher(page).find(), "Java 11 is not newer, so it cannot be chosen");
+        assertTrue(Pattern.compile("value=\"21\"[^>]*checked").matcher(page).find());
+        assertTrue(page.contains("src=\"/js/upgrade.js\""));
+        assertTrue(Pattern.compile("<a(?=[^>]*mode-option active)[^>]*>Java Yükseltme</a>").matcher(page).find(),
+                "the top bar marks the upgrade mode");
+        assertFalse(EXTERNAL_RESOURCE.matcher(page).find());
+
+        String chooser = mockMvc.perform(get("/upgrade"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertTrue(chooser.contains("href=\"/upgrade/job-8\""), "recovered projects can be chosen");
+
+        when(jobStore.find("gone")).thenReturn(java.util.Optional.empty());
+        mockMvc.perform(get("/upgrade/gone")).andExpect(status().isNotFound());
+    }
+
+    @Test
     void studioOfUnknownJobIsNotFound() throws Exception {
         when(jobStore.find("gone")).thenReturn(java.util.Optional.empty());
 

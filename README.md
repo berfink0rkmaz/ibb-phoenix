@@ -229,8 +229,13 @@ mvn package
 - **Koyu / açık tema** düğmesi. Seçim tarayıcıda saklanır.
 - **Artifactory rozeti**: Sayfa açıldıktan sonra depoya küçük bir istek atılır ve
   sonuç (erişilebilir mi, kaç ms) rozette gösterilir. Depo yavaşsa sayfa beklemez.
-- "Java Yükseltme", "Sınıf veya komut ara (Ctrl+K)" ve "Geçmiş" alanları sonraki
-  geliştirme adımlarında doldurulacaktır.
+- **JAR Kurtarma / Java Yükseltme** düğmeleri iki modül arasında geçiş yapar
+  (ana sayfa ve `/upgrade`).
+- **Komut paleti (Ctrl+K, Mac'te ⌘K):** Üst bardaki arama kutusuna tıklayarak da açılır.
+  Stüdyoda projenin sınıflarını ve dosyalarını, sekmeleri, rapor/ZIP indirmeyi ve tema
+  değiştirmeyi bulur; ana sayfada son projeleri listeler. ↑ ↓ ile seçilir, Enter ile
+  açılır, Esc ile kapanır.
+- "Geçmiş" düğmesi henüz pasiftir; son projeler ana sayfada ve komut paletinde görünür.
 
 ### JAR yükleme ve canlı ilerleme
 
@@ -302,6 +307,65 @@ röntgen işlerinde proje olmadığı için bu iki düğme ve kod sekmeleri gör
   ağaçtaki hata sayıları, `summary-report.md` ve ZIP yeni sonuca göre güncellenir.
   Değiştirilen dosyanın ilk hali saklanır; aynı düğme "Geri Al" olarak ilk motora döner.
 
+### Sekme 3: Bağımlılıklar
+
+JAR'ın bütün kütüphaneleri tek tabloda listelenir. Her kütüphane yalnızca bir gruba düşer;
+üstteki **durum hapları** tabloyu bu gruplara göre süzer:
+
+| Hap | Anlamı |
+|---|---|
+| Artifactory FOUND | Sürüm kütüphanenin kendi JAR'ından geldi (pom.properties, manifest) ve depoda bulundu. |
+| BOM / POM ile Tamamlanan | Sürüm uygulamanın pom'undan, `Class-Path`'ten veya bir BOM'dan tamamlandı ve depoda bulundu. |
+| lib/ Klasörüne Alınan | Depoda doğrulanamadı; JAR'ı projenin `lib/` klasörüne kopyalandı. |
+| Çözülemeyen | Doğrulanamadı ve kopyalanacak bir JAR da yok (örneğin yalnızca import'lardan tanındı). |
+
+Karnedeki "Artifactory'de bulundu" sayısı ilk iki grubun toplamıdır. Tabloda **sürüm
+kaynağı**, Artifactory doğrulamasının sonucu ve sorulan adres görünür. **Kopyala** düğmesi
+kütüphanenin hazır Maven `<dependency>` bloğunu panoya koyar (`lib/` satırlarında üretilen
+`pom.xml`'deki `system` bloğunun aynısı). Arama kutusu ve süzülen satırların hepsini
+kopyalayan **Görünenleri kopyala** düğmesi de vardır.
+
+### Sekme 4: Bytecode
+
+- **Bozuk sınıf bandı:** ASM'in okuyamadığı `.class` dosyaları üstte nedenleriyle
+  listelenir; hepsi okunduysa yeşil bir satır görünür.
+- **Sınıf tablosu:** Her sınıfın bytecode sürümü, annotation'ları ve kullandığı dış paket
+  sayısı. Arama kutusu ve "İç sınıfları göster" anahtarı vardır.
+- **Detay çekmecesi:** Tablodan bir sınıfa tıklanınca sağdan açılır: bytecode sürümü,
+  arşiv içindeki yol, bütün annotation'lar, dış paketler ve her paketin ait olduğu
+  kütüphane. "Kod Stüdyosu'nda aç" düğmesi sınıfın `.java` dosyasını açar.
+- **Paket haritası:** Solda uygulamanın paketleri, sağda kullandıkları kütüphaneler.
+  Çizgi kalınlığı o kütüphaneyi kullanan sınıf sayısını gösterir. Bir kutunun üstüne
+  gelince ya da tıklayınca bağlantıları öne çıkar; bir pakete çift tıklayınca tablo o
+  pakete süzülür. Katalogda karşılığı olmayan paket aileleri kesik turuncu kutuyla
+  ("com.google.* (bilinmeyen)") gösterilir. Harita uygulamanın kendi çizdiği SVG'dir.
+
+### Sekme 5: Çözüm Merkezi
+
+- **İşaretlenebilir liste:** `summary-report.md`'deki "Elle incelenmesi gerekenler"
+  maddeleri kategori etiketleriyle (Derleme, Decompile, Bozuk sınıf, Bağımlılık, Proje)
+  listelenir. İncelenen maddeye tik atılır; tikler tarayıcıda (localStorage) saklanır,
+  sunucuya gitmez. "İncelenenleri gizle" anahtarı vardır.
+- **Stüdyoda Satıra Git →** dosyayı Kod Stüdyosu'nda hatalı satırda açar.
+  **Vineflower Diff ile Karşılaştır →** sınıfı Sekme 2'de açar.
+- **Maven terminali:** Son derlemenin çıktısı. **Sadece [ERROR] satırlarını filtrele**
+  anahtarı, terminal içi arama (eşleşmeler sarı) ve **Logu kopyala** düğmesi vardır. Çok
+  uzun çıktılarda son 2 MB gösterilir.
+
+### Java Yükseltme stüdyosu (modül 2)
+
+`/upgrade` sayfası son 1 saatte kurtarılan projeleri listeler; stüdyodaki
+"Java 21'e Yükselt →" düğmesi doğrudan `/upgrade/{id}` sayfasını açar. Sayfada hedef LTS
+sürümü (Java 11, 17, 21; projenin şu anki sürümünden eski olanlar seçilemez) ve göç
+kuralları seçilir: pom.xml güncellemesi, JDK'dan çıkarılan modüllerin (JAXB, JAX-WS,
+javax.annotation, activation) eklenmesi ve isteğe bağlı `javax.*` → `jakarta.*`
+dönüşümü. Sonuçta değişen dosyalar öncesi/sonrası farkıyla, Maven derleme sonucu ve
+yükseltilmiş projenin ZIP'i gösterilir.
+
+> **Durum:** Şu an yalnızca arayüz hazırdır. Yükseltmeyi yapan motor (backend) henüz
+> yazılmadı; sayfa bunu bir uyarıyla söyler ve başlat düğmesi pasif kalır. Arayüzün
+> beklediği uç noktalar aşağıdaki tabloda "planlanan" olarak işaretlidir.
+
 ### Web uç noktaları
 
 Arayüzün kullandığı uç noktalar `/web/jobs` altındadır. Komut satırı ve `POST /analyze`,
@@ -317,9 +381,16 @@ Arayüzün kullandığı uç noktalar `/web/jobs` altındadır. Komut satırı v
 | `GET /web/jobs/{id}/errors?path=`, `/usages?path=` | Dosyanın derleme hataları ve sınıfın kullanımları. |
 | `GET /web/jobs/{id}/compare`, `/compare/class?path=` | İki motorun sınıf listesi ve tek sınıfın iki çıktısı. |
 | `POST /web/jobs/{id}/compare/swap?path=&engine=` | Sınıfı seçilen motorun koduyla değiştirir ve yeniden derler. |
+| `GET /web/jobs/{id}/dependencies` | Sekme 3: kütüphaneler, grupları ve `<dependency>` blokları. |
+| `GET /web/jobs/{id}/bytecode` | Sekme 4: sınıflar, okunamayan sınıflar ve paket haritası. |
+| `GET /web/jobs/{id}/resolution`, `/maven-log` | Sekme 5: inceleme listesi ve son Maven çıktısı (metin). |
+| `POST /web/upgrade/{id}?target=&modules=&jakarta=` | *Planlanan:* yükseltmeyi başlatır. |
+| `GET /web/upgrade/{id}` | *Planlanan:* durum (`NONE`/`RUNNING`/`READY`/`FAILED`), değişen dosyalar, notlar, derleme sonucu, son log satırları. |
+| `GET /web/upgrade/{id}/diff?path=`, `/project.zip` | *Planlanan:* bir dosyanın öncesi/sonrası ve yükseltilmiş projenin ZIP'i. |
 
 Dosya okuyan bütün uçlar istenen yolu `normalize()` edip proje klasörünün içinde kalıp
-kalmadığını (`startsWith`) kontrol eder; `../` ile proje dışına çıkılamaz.
+kalmadığını (`startsWith`) kontrol eder; `../` ile proje dışına çıkılamaz. Bu kurallar
+ve "CDN yok" kuralı `WebSecurityTest` ile otomatik olarak sınanır.
 
 ## Üretilen proje ve raporlar
 
@@ -619,6 +690,10 @@ Bu sınırları bilmek, sonucu doğru yorumlamak için önemlidir:
 - **Proje çalıştırılabilir bir JAR üretmez.** Üretilen `pom.xml` derleme içindir;
   Spring Boot uygulamaları için `spring-boot-maven-plugin` elle eklenmelidir.
 - **Web stüdyosu WAR dosyası kabul etmez.** Yalnızca `.jar` yüklenebilir.
+- **Java Yükseltme stüdyosu henüz yükseltme yapmaz.** Arayüz hazırdır, motoru (backend)
+  sonraki geliştirme adımında yazılacaktır.
+- **Çözüm Merkezi'ndeki tikler yalnızca o tarayıcıda durur.** Başka bir bilgisayarda
+  veya tarayıcıda görünmez.
 - **Web stüdyosundaki işler kalıcı değildir.** Sunucu yeniden başlatılınca veya 1 saat
   dolunca iş ve klasörü silinir. Kalıcı sonuç için ZIP'i indir.
 
@@ -637,6 +712,8 @@ Bu sınırları bilmek, sonucu doğru yorumlamak için önemlidir:
 | `curl: showing headers and --remote-header-name cannot be combined` | `-i` ile `-J` birlikte kullanılamaz. Başlıklar için `-D -` kullan. |
 | `localhost:8080` açılmıyor veya eski sayfa geliyor | `target/ibb-phoenix.jar` eski olabilir. `mvn package -DskipTests` ile yeniden derleyip sunucuyu yeniden başlat. |
 | Web stüdyosunda F11 çalışmıyor (Mac) | F11 macOS'ta sistem kısayoludur. Editördeki ⛶ düğmesini kullan. |
+| Ctrl+K tarayıcının kendi arama kutusunu açıyor | Mac'te ⌘K kullan ya da üst bardaki arama kutusuna tıkla. |
+| "Kopyala" çalışmıyor | Pano izni yalnızca `localhost` veya `https` üzerinde tam çalışır; başka bir adresten açıldıysa tarayıcı izin vermeyebilir. |
 | Safari tam ekrandayken Esc Safari'yi de küçültüyor | Safari'nin kendi davranışıdır, sayfa engelleyemez. Editördeki "✕ Tam ekrandan çık" düğmesini kullan. |
 | REST'te `413` | Dosya 200 MB'tan büyük. Sunucuyu `--spring.servlet.multipart.max-file-size=500MB --spring.servlet.multipart.max-request-size=500MB` ile başlat. |
 
@@ -677,7 +754,7 @@ src/main/java/tr/ibb/phoenix/
 └── web/        Thymeleaf web stüdyosu: sayfalar, iş yönetimi, SSE, ağaç, karşılaştırma
 
 src/main/resources/
-├── templates/  Thymeleaf sayfaları (index.html, studio.html) ve parçaları (fragments/)
+├── templates/  Thymeleaf sayfaları (index.html, studio.html, upgrade.html) ve parçaları (fragments/)
 └── static/     css/phoenix.css, js/*.js ve vendor/highlight (yerel highlight.js 11.13.0)
 ```
 
@@ -723,7 +800,10 @@ src/main/resources/
 - Stüdyo servisleri: `Scorecard` (4 kart, `ProjectSummaryReport`'tan),
   `ProjectTreeBuilder` ve `FileMarkers` (ağaç ve hata sayıları),
   `SourceCrossReferenceService` ("Nerede Kullanılmış?"), `DecompilerDiffService`
-  (ikinci motor, sınıf değiştirme ve yeniden derleme), `ProjectFiles` (yol güvenliği).
+  (ikinci motor, sınıf değiştirme ve yeniden derleme), `DependencyTable` (Sekme 3),
+  `BytecodeInspector` (Sekme 4), `ResolutionCenter` (Sekme 5), `ProjectFiles` (yol
+  güvenliği). Java Yükseltme sayfasını `PhoenixWebController` sunar; yükseltme motoru
+  (`PhoenixUpgradeController`, `JavaUpgradeService`) henüz yoktur.
 - `ApiExceptionHandler` yalnızca `tr.ibb.phoenix.api` paketine uygulanır
   (`basePackages`), böylece REST hata cevapları Thymeleaf sayfalarını etkilemez.
 

@@ -12,15 +12,7 @@
         });
     }
 
-    // Mode switch: only changes the selected look for now.
-    document.querySelectorAll('.mode-option').forEach(function (button) {
-        button.addEventListener('click', function () {
-            document.querySelectorAll('.mode-option').forEach(function (other) {
-                other.classList.toggle('active', other === button);
-                other.setAttribute('aria-pressed', other === button ? 'true' : 'false');
-            });
-        });
-    });
+    // The mode switch ("JAR Kurtarma" / "Java Yükseltme") is made of plain links to the two pages.
 
     // Live Artifactory badge: asks the server after the page has loaded, then every 60 seconds.
     var badge = document.getElementById('artifactory-badge');

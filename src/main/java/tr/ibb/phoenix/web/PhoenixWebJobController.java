@@ -43,6 +43,8 @@ public class PhoenixWebJobController {
     static final MediaType MARKDOWN = new MediaType("text", "markdown", StandardCharsets.UTF_8);
     static final MediaType APPLICATION_ZIP = MediaType.parseMediaType("application/zip");
     static final long MAX_VIEWABLE_FILE_BYTES = 2L * 1024 * 1024;
+    /** The terminal shows at most this much of the Maven output; its end holds the errors and the summary. */
+    static final int MAX_MAVEN_LOG_CHARS = 2 * 1024 * 1024;
 
     private final WebJobService jobService;
     private final WebJobStore jobStore;
@@ -210,6 +212,60 @@ public class PhoenixWebJobController {
         WebJob job = findJob(id);
         projectOf(job);
         return diffService.swap(job, path, engine);
+    }
+
+    /** Tab 3: the libraries with their version source, repository check and {@code <dependency>} block. */
+    @GetMapping("/{id}/dependencies")
+    public DependencyTable dependencies(@PathVariable String id) {
+        WebJob job = findJob(id);
+        Path project = projectOf(job);
+        var recovery = job.recovery();
+        if (recovery == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Bu iş için kütüphane listesi yok");
+        }
+        return DependencyTable.of(recovery.analysisReport().libraryCatalog(), project);
+    }
+
+    /** Tab 4: ASM's view of every class, the unreadable class files and the package map. */
+    @GetMapping("/{id}/bytecode")
+    public BytecodeInspector bytecode(@PathVariable String id) {
+        WebJob job = findJob(id);
+        projectOf(job);
+        var recovery = job.recovery();
+        if (recovery == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Bu iş için bytecode analizi yok");
+        }
+        return BytecodeInspector.of(recovery.analysisReport());
+    }
+
+    /** Tab 5: the "to review by hand" list with the file and line each item points to. */
+    @GetMapping("/{id}/resolution")
+    public ResolutionCenter resolution(@PathVariable String id) {
+        WebJob job = findJob(id);
+        Path project = projectOf(job);
+        var recovery = job.recovery();
+        if (recovery == null || recovery.summaryReport() == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Bu iş için inceleme listesi yok");
+        }
+        return ResolutionCenter.of(recovery.summaryReport(), project);
+    }
+
+    /** Tab 5: the console output of the last Maven build, as plain text (the end, if very long). */
+    @GetMapping(path = "/{id}/maven-log", produces = "text/plain;charset=UTF-8")
+    public ResponseEntity<String> mavenLog(@PathVariable String id) {
+        WebJob job = findJob(id);
+        projectOf(job);
+        var recovery = job.recovery();
+        if (recovery == null || recovery.buildResult() == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Bu iş için Maven çıktısı yok");
+        }
+        String output = recovery.buildResult().output() == null ? "" : recovery.buildResult().output();
+        if (output.length() > MAX_MAVEN_LOG_CHARS) {
+            int cut = output.indexOf('\n', output.length() - MAX_MAVEN_LOG_CHARS);
+            output = "[… Maven çıktısının başı kısaltıldı, son " + MAX_MAVEN_LOG_CHARS / 1024 + " KB gösteriliyor …]\n"
+                    + output.substring(cut < 0 ? output.length() - MAX_MAVEN_LOG_CHARS : cut + 1);
+        }
+        return ResponseEntity.ok().contentType(new MediaType("text", "plain", StandardCharsets.UTF_8)).body(output);
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

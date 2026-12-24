@@ -281,6 +281,74 @@ class PhoenixWebJobControllerTest {
                 .andExpect(jsonPath("$.error").value("Vineflower çıktısı henüz hazır değil"));
     }
 
+    @Test
+    void dependenciesEndpointListsTheLibrariesWithTheirGroup() throws Exception {
+        WebJob job = job("job-11");
+        Path project = sampleProject();
+        job.succeed(new WebJobViews.JobResult(1, 1, "SUCCESS"), null, project);
+        var catalog = List.of(new tr.ibb.phoenix.analysis.LibraryCatalogEntry(
+                "org.slf4j", "slf4j-api", "2.0.17", List.of("BOOT-INF/lib/slf4j-api-2.0.17.jar"), List.of("org.slf4j"),
+                tr.ibb.phoenix.analysis.ArtifactPresence.FOUND, List.of("https://repo.example/slf4j-api-2.0.17.pom"),
+                null, "pom.properties"));
+        job.attachRecovery(new tr.ibb.phoenix.analysis.RecoveredProjectResult(project,
+                new tr.ibb.phoenix.analysis.JarAnalysisReport(null, List.of(), List.of(), null, catalog),
+                null, List.of(), null, null, null));
+        when(jobStore.find("job-11")).thenReturn(Optional.of(job));
+
+        mockMvc.perform(get("/web/jobs/job-11/dependencies"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.counts.ARTIFACTORY").value(1))
+                .andExpect(jsonPath("$.counts.UNRESOLVED").value(0))
+                .andExpect(jsonPath("$.rows[0].category").value("ARTIFACTORY"))
+                .andExpect(jsonPath("$.rows[0].versionSource").value("pom.properties"))
+                .andExpect(jsonPath("$.rows[0].dependencyXml").value(org.hamcrest.Matchers.containsString(
+                        "<artifactId>slf4j-api</artifactId>")));
+
+        mockMvc.perform(get("/web/jobs/job-11/bytecode"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.classes").isArray())
+                .andExpect(jsonPath("$.unreadable").isArray())
+                .andExpect(jsonPath("$.map.links").isArray());
+
+        WebJob quick = job("job-12");
+        quick.succeed(new WebJobViews.JobResult(1, 1, "SUCCESS"), null, sampleProject());
+        when(jobStore.find("job-12")).thenReturn(Optional.of(quick));
+        mockMvc.perform(get("/web/jobs/job-12/dependencies")).andExpect(status().isNotFound());
+        mockMvc.perform(get("/web/jobs/job-12/bytecode")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void resolutionAndMavenLogEndpointsServeTheLastBuild() throws Exception {
+        WebJob job = job("job-13");
+        Path project = sampleProject();
+        job.succeed(new WebJobViews.JobResult(0, 1, "FAILURE"), null, project);
+        var summary = new tr.ibb.phoenix.analysis.ProjectSummaryReport(1, 0, List.of(), List.of("A"), List.of(), List.of(),
+                List.of(new tr.ibb.phoenix.analysis.ManualReviewItem("src/main/java/com/acme/Broken.java:1", "cannot find symbol")),
+                tr.ibb.phoenix.analysis.MavenBuildStatus.FAILED, "özet");
+        var build = new tr.ibb.phoenix.analysis.MavenBuildResult(tr.ibb.phoenix.analysis.MavenBuildStatus.FAILED, 1, 10,
+                "[INFO] Scanning\n[ERROR] Broken.java:[1,1] cannot find symbol\n");
+        job.attachRecovery(new tr.ibb.phoenix.analysis.RecoveredProjectResult(project,
+                new tr.ibb.phoenix.analysis.JarAnalysisReport(null, List.of(), List.of(), null, List.of()),
+                null, List.of(), null, build, summary));
+        when(jobStore.find("job-13")).thenReturn(Optional.of(job));
+
+        mockMvc.perform(get("/web/jobs/job-13/resolution"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].category").value("COMPILE"))
+                .andExpect(jsonPath("$.items[0].sourceFile").value("src/main/java/com/acme/Broken.java"))
+                .andExpect(jsonPath("$.items[0].line").value(1));
+        MvcResult log = mockMvc.perform(get("/web/jobs/job-13/maven-log"))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertTrue(log.getResponse().getContentAsString(StandardCharsets.UTF_8).contains("[ERROR] Broken.java"));
+
+        WebJob noBuild = job("job-14");
+        noBuild.succeed(new WebJobViews.JobResult(1, 1, "SUCCESS"), null, sampleProject());
+        when(jobStore.find("job-14")).thenReturn(Optional.of(noBuild));
+        mockMvc.perform(get("/web/jobs/job-14/resolution")).andExpect(status().isNotFound());
+        mockMvc.perform(get("/web/jobs/job-14/maven-log")).andExpect(status().isNotFound());
+    }
+
     private Path sampleProject() throws java.io.IOException {
         Path project = Files.createDirectories(temporaryDirectory.resolve("output/app"));
         Path sources = Files.createDirectories(project.resolve("src/main/java/com/acme"));

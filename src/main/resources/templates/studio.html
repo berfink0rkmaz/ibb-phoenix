@@ -35,9 +35,8 @@
                 <!-- @{...(id=${...})} fills {id} in the link from a variable. -->
                 <a class="icon-button" th:if="${hasProject}"
                    th:href="@{/web/jobs/{id}/report.md(id=${job.id()})}" download>Rapor (.md)</a>
-                <button type="button" class="icon-button" disabled title="Java yükseltme stüdyosu sonraki adımlarda">
-                    Java 21'e Yükselt →
-                </button>
+                <a class="icon-button" th:if="${hasProject}"
+                   th:href="@{/upgrade/{id}(id=${job.id()},target=21)}">Java 21'e Yükselt →</a>
                 <a class="primary-button" th:if="${hasProject}"
                    th:href="@{/web/jobs/{id}/project.zip(id=${job.id()})}" download>ZIP İndir</a>
             </div>
@@ -125,9 +124,12 @@
                         id="tab-button-code" aria-controls="tab-code" data-tab="code">Kod Stüdyosu</button>
                 <button type="button" class="studio-tab" role="tab" aria-selected="false"
                         id="tab-button-compare" aria-controls="tab-compare" data-tab="compare">CFR ↔ Vineflower</button>
-                <button type="button" class="studio-tab" role="tab" aria-selected="false" disabled title="Sonraki adımlarda">Bağımlılıklar</button>
-                <button type="button" class="studio-tab" role="tab" aria-selected="false" disabled title="Sonraki adımlarda">Bytecode</button>
-                <button type="button" class="studio-tab" role="tab" aria-selected="false" disabled title="Sonraki adımlarda">Çözüm Merkezi</button>
+                <button type="button" class="studio-tab" role="tab" aria-selected="false"
+                        id="tab-button-deps" aria-controls="tab-deps" data-tab="deps">Bağımlılıklar</button>
+                <button type="button" class="studio-tab" role="tab" aria-selected="false"
+                        id="tab-button-bytecode" aria-controls="tab-bytecode" data-tab="bytecode">Bytecode</button>
+                <button type="button" class="studio-tab" role="tab" aria-selected="false"
+                        id="tab-button-resolve" aria-controls="tab-resolve" data-tab="resolve">Çözüm Merkezi</button>
             </nav>
 
             <div class="code-studio tab-panel" id="tab-code" role="tabpanel" aria-labelledby="tab-button-code">
@@ -198,15 +200,133 @@
                     </section>
                 </div>
             </div>
+
+            <!-- Tab 3: every library, filterable, with its version source and a <dependency> block. -->
+            <div class="deps-studio tab-panel" id="tab-deps" role="tabpanel" aria-labelledby="tab-button-deps" hidden>
+                <div class="deps-bar">
+                    <div class="deps-pills" role="group" aria-label="Duruma göre süz">
+                        <button type="button" class="pill active" data-filter="ALL" aria-pressed="true">Tümü <span class="pill-count" data-count="ALL">0</span></button>
+                        <button type="button" class="pill" data-filter="ARTIFACTORY" aria-pressed="false"><span class="dot dep-found"></span>Artifactory FOUND <span class="pill-count" data-count="ARTIFACTORY">0</span></button>
+                        <button type="button" class="pill" data-filter="BOM_POM" aria-pressed="false"><span class="dot dep-bom"></span>BOM / POM ile Tamamlanan <span class="pill-count" data-count="BOM_POM">0</span></button>
+                        <button type="button" class="pill" data-filter="LIB" aria-pressed="false"><span class="dot dep-unverified"></span>lib/ Klasörüne Alınan <span class="pill-count" data-count="LIB">0</span></button>
+                        <button type="button" class="pill" data-filter="UNRESOLVED" aria-pressed="false"><span class="dot dep-missing"></span>Çözülemeyen <span class="pill-count" data-count="UNRESOLVED">0</span></button>
+                    </div>
+                    <div class="deps-tools">
+                        <input type="search" id="deps-search" class="tree-search" placeholder="Kütüphane ara…" aria-label="Kütüphane ara">
+                        <button type="button" id="deps-copy-all" class="icon-button small"
+                                title="Görünen satırların &lt;dependency&gt; bloklarını birlikte kopyala">Görünenleri kopyala</button>
+                    </div>
+                </div>
+                <p id="deps-status" class="deps-status small muted" role="status">Kütüphaneler yükleniyor…</p>
+                <div class="deps-table-wrap">
+                    <table class="deps-table">
+                        <thead>
+                        <tr>
+                            <th scope="col">Kütüphane</th>
+                            <th scope="col">Sürüm</th>
+                            <th scope="col">Sürüm kaynağı</th>
+                            <th scope="col">Durum</th>
+                            <th scope="col">Artifactory doğrulaması</th>
+                            <th scope="col"><span class="visually-hidden">Kopyala</span></th>
+                        </tr>
+                        </thead>
+                        <tbody id="deps-rows"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Tab 4: what ASM read from each class, unreadable class files and the package map. -->
+            <div class="bytecode-studio tab-panel" id="tab-bytecode" role="tabpanel" aria-labelledby="tab-button-bytecode" hidden>
+                <div id="bytecode-band" class="bytecode-band" role="status" hidden></div>
+                <div class="bytecode-switch" role="group" aria-label="Görünüm">
+                    <button type="button" class="pill active" data-view="table" aria-pressed="true">Sınıf tablosu</button>
+                    <button type="button" class="pill" data-view="map" aria-pressed="false">Paket haritası</button>
+                </div>
+
+                <div class="bytecode-view" id="bytecode-table-view">
+                    <div class="deps-bar">
+                        <div class="deps-tools">
+                            <input type="search" id="bytecode-search" class="tree-search"
+                                   placeholder="Sınıf, annotation veya paket ara…" aria-label="Sınıf ara">
+                            <label class="toggle"><input type="checkbox" id="bytecode-inner"> İç sınıfları göster</label>
+                        </div>
+                        <p id="bytecode-status" class="deps-status small muted">Bytecode analizi yükleniyor…</p>
+                    </div>
+                    <div class="deps-table-wrap">
+                        <table class="deps-table bytecode-table">
+                            <thead>
+                            <tr>
+                                <th scope="col">Sınıf</th>
+                                <th scope="col">Bytecode</th>
+                                <th scope="col">Annotation</th>
+                                <th scope="col">Dış paket</th>
+                            </tr>
+                            </thead>
+                            <tbody id="bytecode-rows"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="bytecode-view" id="bytecode-map-view" hidden>
+                    <p class="small muted" id="bytecode-map-hint">
+                        Solda uygulamanın paketleri, sağda kullandıkları kütüphaneler. Bir kutunun üstüne gelin ya da tıklayın;
+                        o kutunun bağlantıları öne çıkar. Bir pakete çift tıklayınca tablo o pakete süzülür.
+                    </p>
+                    <div class="package-map-wrap" id="package-map"></div>
+                </div>
+
+                <!-- Right drawer: the details of one class. -->
+                <aside class="class-drawer" id="class-drawer" aria-labelledby="class-drawer-title" hidden>
+                    <header class="class-drawer-header">
+                        <h2 class="card-label" id="class-drawer-title">Sınıf</h2>
+                        <button type="button" class="icon-button small" id="class-drawer-close" title="Kapat (Esc)">✕</button>
+                    </header>
+                    <div class="class-drawer-body" id="class-drawer-body"></div>
+                </aside>
+            </div>
+
+            <!-- Tab 5: the items to review by hand, and the Maven output. -->
+            <div class="resolve-studio tab-panel" id="tab-resolve" role="tabpanel" aria-labelledby="tab-button-resolve" hidden>
+                <section class="resolve-list-panel">
+                    <div class="deps-bar">
+                        <div class="deps-pills" id="resolve-pills" role="group" aria-label="Kategoriye göre süz">
+                            <button type="button" class="pill active" data-filter="ALL" aria-pressed="true">Tümü <span class="pill-count" data-count="ALL">0</span></button>
+                            <button type="button" class="pill" data-filter="COMPILE" aria-pressed="false">Derleme <span class="pill-count" data-count="COMPILE">0</span></button>
+                            <button type="button" class="pill" data-filter="DECOMPILE" aria-pressed="false">Decompile <span class="pill-count" data-count="DECOMPILE">0</span></button>
+                            <button type="button" class="pill" data-filter="UNREADABLE" aria-pressed="false">Bozuk sınıf <span class="pill-count" data-count="UNREADABLE">0</span></button>
+                            <button type="button" class="pill" data-filter="DEPENDENCY" aria-pressed="false">Bağımlılık <span class="pill-count" data-count="DEPENDENCY">0</span></button>
+                            <button type="button" class="pill" data-filter="PROJECT" aria-pressed="false">Proje <span class="pill-count" data-count="PROJECT">0</span></button>
+                        </div>
+                        <label class="toggle"><input type="checkbox" id="resolve-hide-done"> İncelenenleri gizle</label>
+                    </div>
+                    <p id="resolve-status" class="deps-status small muted" role="status">İnceleme listesi yükleniyor…</p>
+                    <ul class="resolve-list" id="resolve-list"></ul>
+                </section>
+
+                <section class="terminal-panel" aria-labelledby="terminal-title">
+                    <div class="terminal-bar">
+                        <h2 class="card-label" id="terminal-title">Maven terminali</h2>
+                        <label class="toggle"><input type="checkbox" id="terminal-errors"> Sadece [ERROR] satırlarını filtrele</label>
+                        <input type="search" id="terminal-search" class="tree-search" placeholder="Terminalde ara…" aria-label="Terminalde ara">
+                        <button type="button" id="terminal-copy" class="icon-button small" title="Maven çıktısının tamamını panoya kopyala">Logu kopyala</button>
+                    </div>
+                    <p id="terminal-status" class="deps-status small muted" role="status"></p>
+                    <div class="terminal" id="terminal" tabindex="0" aria-label="Maven çıktısı"></div>
+                </section>
+            </div>
         </section>
     </th:block>
 </main>
 
 <script th:src="@{/js/topbar.js}" defer></script>
+<script th:src="@{/js/palette.js}" defer></script>
 <!-- highlight.js is served from this application (static/vendor), never from a CDN. -->
 <script th:src="@{/vendor/highlight/highlight.min.js}" defer></script>
 <script th:src="@{/vendor/highlight/properties.min.js}" defer></script>
 <script th:src="@{/js/editor.js}" defer></script>
 <script th:src="@{/js/compare.js}" defer></script>
+<script th:src="@{/js/dependencies.js}" defer></script>
+<script th:src="@{/js/bytecode.js}" defer></script>
+<script th:src="@{/js/resolution.js}" defer></script>
 </body>
 </html>

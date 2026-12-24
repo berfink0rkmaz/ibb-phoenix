@@ -33,6 +33,8 @@
     let pollTimer = null;
     /** The outcome of the last swap, kept on screen while that class stays selected. */
     let swapNote = null;
+    /** A class asked for from another tab before the class list had loaded. */
+    let pendingPath = null;
 
     // ---------- Tabs of the studio ----------
 
@@ -56,6 +58,22 @@
             showTab(button.dataset.tab);
         });
     });
+
+    /** Lets the other tabs open one class here, such as "Vineflower Diff ile Karşılaştır" in tab 5. */
+    window.PhoenixCompare = {
+        showClass: function (path) {
+            if (overview && entryOf(path)) {
+                showTab("compare");
+                swapNote = null;
+                picker.value = path;
+                loadClass(path);
+                return;
+            }
+            pendingPath = path;
+            showTab("compare");
+        },
+        showTab: showTab
+    };
 
     // ---------- Class list ----------
 
@@ -89,6 +107,8 @@
     }
 
     function fillPicker(data, selectPath) {
+        selectPath = selectPath || pendingPath;
+        pendingPath = null;
         const review = data.classes.filter(function (entry) { return entry.review; });
         const others = data.classes.filter(function (entry) { return !entry.review; });
         const groups = [];

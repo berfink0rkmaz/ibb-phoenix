@@ -50,6 +50,14 @@ class CfrDecompilerTest {
                         && error.entryName().contains("Broken")));
     }
 
+    @Test
+    void namesClassErrorsByTheirClassFileLikeVineflower() {
+        assertEquals("tr/ibb/phoenix/decompile/DecompilationFailureMarker.class",
+                CfrDecompiler.entryNameOf("tr.ibb.phoenix.decompile", "DecompilationFailureMarker"));
+        assertEquals("Main.class", CfrDecompiler.entryNameOf("", "Main"));
+        assertEquals("Main.class", CfrDecompiler.entryNameOf(null, "Main"));
+    }
+
     private static void createJarWithBrokenClass(Path outputJar) throws Exception {
         try (ZipFile input = new ZipFile("fixtures/boot/fixture-simple.jar");
              JarOutputStream output =

@@ -96,7 +96,7 @@ public class CfrDecompiler implements Decompiler {
                 Files.writeString(target, javaSource, StandardCharsets.UTF_8);
                 if (DecompilationFailureMarker.present(javaSource)) {
                     errors.add(new DecompilationError(
-                            source.getClassName(),
+                            entryNameOf(source.getPackageName(), source.getClassName()),
                             DecompilationErrorType.CLASS_DECOMPILATION,
                             "Generated source contains a decompilation failure marker"));
                 }
@@ -107,7 +107,7 @@ public class CfrDecompiler implements Decompiler {
                         .replace(target.getFileSystem().getSeparator(), "/"));
             } catch (IOException | IllegalArgumentException exception) {
                 errors.add(new DecompilationError(
-                        source.getClassName(),
+                        entryNameOf(source.getPackageName(), source.getClassName()),
                         DecompilationErrorType.OUTPUT_IO,
                         messageOf(exception)));
             }
@@ -147,6 +147,18 @@ public class CfrDecompiler implements Decompiler {
                     errors);
         }
         return DecompilationResult.failed(getName(), errors);
+    }
+
+    /**
+     * The class file a CFR source came from, such as "com/acme/Foo.class". CFR names only the
+     * class; Vineflower and the "did not produce" check already use this archive form, so the
+     * studio can find the source file of every decompiler error.
+     */
+    static String entryNameOf(String packageName, String className) {
+        String name = className == null ? "" : className;
+        return packageName == null || packageName.isBlank()
+                ? name + ".class"
+                : packageName.replace('.', '/') + "/" + name + ".class";
     }
 
     private static Path sourcePath(

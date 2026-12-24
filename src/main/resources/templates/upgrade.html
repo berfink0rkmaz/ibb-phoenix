@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="tr" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="${job != null} ? |${job.fileName()} · Java Yükseltme · İBB-Phoenix| : 'Java Yükseltme · İBB-Phoenix'">Java Yükseltme · İBB-Phoenix</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" th:href="@{/css/phoenix.css}">
+    <script th:src="@{/js/theme.js}"></script>
+</head>
+<body>
+<div class="backdrop" aria-hidden="true"></div>
+
+<header th:replace="~{fragments/topbar :: topbar}"></header>
+
+<main class="stage">
+    <section class="glass-panel upgrade-intro" aria-labelledby="upgrade-title">
+        <div class="section-heading">
+            <h1 id="upgrade-title">Java Yükseltme Stüdyosu</h1>
+            <p class="muted">
+                Kurtarılan bir Maven projesini Java 11, 17 veya 21 LTS sürümüne taşıyın: pom.xml güncellenir,
+                JDK'dan çıkarılan modüller (JAXB vb.) eklenir, isterseniz <code>javax.*</code> paketleri
+                <code>jakarta.*</code> olur. Değişiklikleri farkıyla inceleyip projeyi yeniden derlersiniz.
+            </p>
+        </div>
+        <!-- Filled by upgrade.js when the upgrade engine does not answer yet. -->
+        <p class="upgrade-notice" id="upgrade-notice" role="status" hidden></p>
+    </section>
+
+    <!-- 1. No project chosen: the recovered projects of the last hour. -->
+    <section class="glass-panel upgrade-pick" th:if="${job == null}" aria-labelledby="pick-title">
+        <h2 id="pick-title" class="card-label">Yükseltilecek projeyi seçin</h2>
+        <p class="muted" th:if="${missing}">Bu proje bulunamadı: 1 saati geçtiği için silinmiş ya da tam kurtarma ile oluşturulmamış olabilir.</p>
+        <p class="muted" th:if="${#lists.isEmpty(projects)}">
+            Son 1 saatte tam kurtarması biten proje yok. Önce <a class="link-text" th:href="@{/}">bir JAR kurtarın</a>.
+        </p>
+        <ul class="upgrade-projects" th:unless="${#lists.isEmpty(projects)}">
+            <li th:each="project : ${projects}">
+                <span class="mono" th:text="${project.fileName()}">app.jar</span>
+                <span class="muted small" th:text="|${project.startedAt()} · ${project.decompiler()} · ${project.compiledText()}|">14:05 · CFR · 41/43 sınıf</span>
+                <a class="link-button" th:href="@{/upgrade/{id}(id=${project.id()})}">Seç →</a>
+            </li>
+        </ul>
+    </section>
+
+    <!-- 2. A project is chosen: target, rules, then the result. -->
+    <th:block th:if="${job != null}">
+        <form class="glass-panel upgrade-form" id="upgrade-form" th:attr="data-job-id=${job.id()}" novalidate>
+            <div class="upgrade-project">
+                <a class="link-button small" th:href="@{/studio/{id}(id=${job.id()})}">← Stüdyoya dön</a>
+                <h2 class="mono" th:text="${job.fileName()}">app.jar</h2>
+                <p class="muted small">
+                    Şu anki hedef:
+                    <strong th:text="${currentRelease != null} ? |Java ${currentRelease}| : 'bilinmiyor'">Java 8</strong>
+                </p>
+            </div>
+
+            <fieldset class="option-group">
+                <legend>Hedef Java LTS sürümü</legend>
+                <div class="segmented">
+                    <!-- A release that is not newer than today's target is shown but cannot be chosen. -->
+                    <label th:each="t : ${targets}">
+                        <input type="radio" name="target" th:value="${t}" th:checked="${t == selectedTarget}"
+                               th:disabled="${currentRelease != null and t <= currentRelease}">
+                        <span th:text="|Java ${t} LTS|">Java 21 LTS</span>
+                    </label>
+                </div>
+            </fieldset>
+
+            <fieldset class="option-group">
+                <legend>Göç kuralları</legend>
+                <label class="option-card">
+                    <input type="checkbox" checked disabled>
+                    <span class="option-title">pom.xml güncellemesi</span>
+                    <span class="option-desc muted small">maven.compiler.release ve derleyici ayarları hedef sürüme çekilir (her zaman)</span>
+                </label>
+                <label class="option-card">
+                    <input type="checkbox" name="modules" id="rule-modules" checked>
+                    <span class="option-title">Kaldırılan modülleri ekle</span>
+                    <span class="option-desc muted small">Kod JAXB, JAX-WS, javax.annotation veya activation kullanıyorsa bağımlılıkları pom.xml'e eklenir</span>
+                </label>
+                <label class="option-card">
+                    <input type="checkbox" name="jakarta" id="rule-jakarta">
+                    <span class="option-title">javax.* → jakarta.* dönüşümü</span>
+                    <span class="option-desc muted small">Yalnızca Jakarta EE 9+ kütüphanelerle (ör. Spring Boot 3) çalışır; JDK'nın kendi javax paketlerine dokunulmaz</span>
+                </label>
+            </fieldset>
+
+            <p class="form-error" id="upgrade-error" role="alert" hidden></p>
+            <button type="submit" class="primary-button" id="upgrade-start">Yükseltmeyi Önizle &amp; Derle →</button>
+        </form>
+
+        <section class="glass-panel upgrade-result" id="upgrade-result" aria-labelledby="result-title" hidden>
+            <div class="upgrade-result-head">
+                <h2 id="result-title" class="card-label">Sonuç</h2>
+                <p id="upgrade-status" class="small" role="status"></p>
+                <a class="primary-button" id="upgrade-zip" th:href="@{/web/upgrade/{id}/project.zip(id=${job.id()})}" download hidden>
+                    Yükseltilmiş Projeyi ZIP İndir
+                </a>
+            </div>
+            <ul class="upgrade-manual" id="upgrade-manual"></ul>
+            <div class="upgrade-diff-layout">
+                <nav class="upgrade-files" aria-label="Değişen dosyalar">
+                    <h3 class="card-label">Değişen dosyalar <span id="upgrade-file-count" class="muted"></span></h3>
+                    <ul id="upgrade-files"></ul>
+                </nav>
+                <section class="upgrade-diff" aria-labelledby="upgrade-diff-title">
+                    <header class="compare-pane-header mono small" id="upgrade-diff-title">Bir dosya seçin</header>
+                    <div class="upgrade-diff-body" id="upgrade-diff" tabindex="0"></div>
+                </section>
+            </div>
+            <details class="upgrade-log">
+                <summary>Maven çıktısı (son satırlar)</summary>
+                <div class="terminal" id="upgrade-log"></div>
+            </details>
+        </section>
+    </th:block>
+</main>
+
+<script th:src="@{/js/topbar.js}" defer></script>
+<script th:src="@{/js/palette.js}" defer></script>
+<script th:src="@{/js/upgrade.js}" defer></script>
+</body>
+</html>
