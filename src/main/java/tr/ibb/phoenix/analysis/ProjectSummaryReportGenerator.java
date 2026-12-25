@@ -29,6 +29,22 @@ public class ProjectSummaryReportGenerator {
             JarAnalysisReport analysis,
             DecompilationResult decompilation,
             MavenBuildResult build) throws IOException {
+        return generate(projectRoot, analysis, decompilation, build, null);
+    }
+
+    /** Also reports where pom.xml came from and the notes written while making it. */
+    public ProjectSummaryReport generate(
+            Path projectRoot,
+            JarAnalysisReport analysis,
+            DecompilationResult decompilation,
+            MavenBuildResult build,
+            ProjectDescriptor descriptor) throws IOException {
+        boolean originalPom = descriptor != null && (descriptor.pomSource() == ProjectDescriptor.PomSource.ORIGINAL
+                || descriptor.pomSource() == ProjectDescriptor.PomSource.ORIGINAL_UNCHECKED);
+        // Which nested JARs really went to lib/. Without a descriptor every JAR that is not FOUND did.
+        Set<String> copiedFiles = descriptor == null ? null : descriptor.copiedLibraries().stream()
+                .map(path -> path.substring(path.lastIndexOf('/') + 1))
+                .collect(Collectors.toSet());
         Path normalizedRoot = projectRoot.toAbsolutePath().normalize();
         // javac usually writes no .class file at all when any file has an error, so after a failed
         // build the .class files cannot tell which classes were fine. The compiler diagnostics can:
@@ -103,7 +119,11 @@ public class ProjectSummaryReportGenerator {
         // The pom uses the highest class version, so the note compares the same value.
         ClassFileInfo newestClass = analysis.classes().stream()
                 .max(Comparator.comparingInt(ClassFileInfo::classFileMajorVersion)).orElse(null);
-        if (newestClass != null
+        if (descriptor != null) {
+            manualActions.addAll(descriptor.pomNotes());
+        }
+        // With the original pom, its own Java level is used, so the raised release does not apply.
+        if (!originalPom && newestClass != null
                 && newestClass.classFileMajorVersion() - 44 < MavenPomGenerator.MINIMUM_JAVA_RELEASE) {
             manualActions.add(new ManualReviewItem("pom.xml",
                     "JAR " + newestClass.javaVersion() + " hedefiyle derlenmiş; güncel JDK'lar Java "
@@ -131,12 +151,16 @@ public class ProjectSummaryReportGenerator {
             manualActions.add(new ManualReviewItem(label, library.jarEntries().isEmpty()
                     ? "Artifactory'de bulunamadı; JAR dosyası elimizde olmadığı için lib/'e kopyalanamadı."
                             + " Kütüphaneyi depoya ekleyin veya pom.xml'e elle ekleyin."
+                    : copiedFiles != null && library.jarEntries().stream().noneMatch(entry ->
+                            copiedFiles.contains(entry.substring(entry.lastIndexOf('/') + 1)))
+                    ? "Artifactory'de bulunamadı; JAR lib/'e kopyalanmadı, pom.xml orijinal pom olarak bırakıldı."
+                            + " Kütüphaneyi depoya ekleyin."
                     : "Artifactory'de bulunamadı; lib/ içindeki JAR'ı doğrulayın veya depoya ekleyin."));
         }
         Map<String, String> unverifiedReasons = new TreeMap<>();
         for (LibraryCatalogEntry library : analysis.libraryCatalog()) {
             if (library.artifactPresence() == ArtifactPresence.UNKNOWN) {
-                unverifiedReasons.putIfAbsent(libraryLabel(library), unverifiedReason(library));
+                unverifiedReasons.putIfAbsent(libraryLabel(library), unverifiedReason(library, copiedFiles));
             }
         }
         unverifiedReasons.forEach((library, reason) -> manualActions.add(new ManualReviewItem(library, reason)));
@@ -173,7 +197,24 @@ public class ProjectSummaryReportGenerator {
                         .map(library -> libraryLabel(library) + " (kaynak: " + library.versionSource() + ")")
                         .distinct()
                         .sorted()
-                        .toList());
+                        .toList(),
+                pomSourceText(descriptor));
+    }
+
+    /** One line on where pom.xml came from; null for callers that do not pass a descriptor. */
+    static String pomSourceText(ProjectDescriptor descriptor) {
+        if (descriptor == null) {
+            return null;
+        }
+        return switch (descriptor.pomSource()) {
+            case ORIGINAL -> "JAR'daki orijinal pom.xml (" + descriptor.originalPomEntry()
+                    + "); yalnızca onun getirmediği kütüphaneler eklendi";
+            case ORIGINAL_UNCHECKED -> "JAR'daki orijinal pom.xml (" + descriptor.originalPomEntry()
+                    + "); Maven çözemediği için eksik bağımlılık kontrolü yapılamadı";
+            case GENERATED -> "analizden üretildi (JAR'da orijinal pom.xml yok)";
+            case GENERATED_AFTER_ORIGINAL_FAILED -> "analizden üretildi (orijinal pom.xml "
+                    + descriptor.originalPomEntry() + " okunamadı)";
+        };
     }
 
     /** The one-line result shown in bold at the top of summary-report.md. */
@@ -200,11 +241,20 @@ public class ProjectSummaryReportGenerator {
      * repository was asked about but did not answer clearly (network error, timeout, 401, 500).
      */
     static String unverifiedReason(LibraryCatalogEntry library) {
+        return unverifiedReason(library, null);
+    }
+
+    /** @param copiedFiles file names copied to lib/; null means every nested JAR that is not FOUND */
+    static String unverifiedReason(LibraryCatalogEntry library, Set<String> copiedFiles) {
         String reason = lookupReason(library);
-        // MissingLibraryExtractor copies every nested JAR that is not FOUND.
-        return library.jarEntries().isEmpty()
-                ? reason
-                : reason + " JAR lib/ klasörüne kopyalandı ve pom.xml'e system kapsamıyla eklendi.";
+        if (library.jarEntries().isEmpty()) {
+            return reason;
+        }
+        boolean copied = copiedFiles == null || library.jarEntries().stream()
+                .anyMatch(entry -> copiedFiles.contains(entry.substring(entry.lastIndexOf('/') + 1)));
+        return copied
+                ? reason + " JAR lib/ klasörüne kopyalandı ve pom.xml'e system kapsamıyla eklendi."
+                : reason + " JAR lib/'e kopyalanmadı; pom.xml orijinal pom olarak bırakıldı.";
     }
 
     private static String lookupReason(LibraryCatalogEntry library) {

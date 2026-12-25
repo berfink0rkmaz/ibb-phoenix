@@ -16,6 +16,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 
 /** Writes a Maven POM from the analyzed Java version and confirmed dependencies. */
 @Component
@@ -59,7 +60,8 @@ public class MavenPomGenerator {
                 pomFile, javaRelease, dependencies.stream().map(LibraryCoordinate::gav).toList());
     }
 
-    private static int determineJavaRelease(JarAnalysisReport report) throws IOException {
+    /** The release pom.xml would use for these classes when the JAR has no pom of its own. */
+    static int determineJavaRelease(JarAnalysisReport report) throws IOException {
         int majorVersion = report.classes().stream()
                 .mapToInt(ClassFileInfo::classFileMajorVersion)
                 .max()
@@ -158,6 +160,257 @@ public class MavenPomGenerator {
                 .filter(MavenPomGenerator::hasText)
                 .findFirst()
                 .orElseThrow();
+    }
+
+
+    // ---------- The JAR's original pom.xml ----------
+
+    /** Where the original pom states the Java level; {@code release} is null when it does not. */
+    record DeclaredJavaLevel(Integer release, String declaredIn) {
+        static final DeclaredJavaLevel NONE = new DeclaredJavaLevel(null, null);
+    }
+
+    /** What {@link #writeOriginal} wrote: the release Maven will use and notes for the report. */
+    record OriginalPomResult(Path pomFile, int javaRelease, List<ManualReviewItem> notes) {
+        OriginalPomResult {
+            notes = List.copyOf(notes);
+        }
+    }
+
+    /**
+     * Writes the JAR's original pom.xml as the project's pom.xml. Its content is kept as it is,
+     * including the Java level it declares. Only when the pom declares no Java level at all and has
+     * no parent to inherit one from, the release read from the class files is added, because
+     * Maven's own default is too old for current JDKs.
+     *
+     * @param classRelease the Java release the newest class file was compiled for (major - 44)
+     */
+    public OriginalPomResult writeOriginal(Path projectDirectory, byte[] originalPom, int classRelease)
+            throws IOException {
+        if (projectDirectory == null || originalPom == null) {
+            throw new IllegalArgumentException("Project directory and original pom are required");
+        }
+        Path projectRoot = projectDirectory.toAbsolutePath().normalize();
+        Files.createDirectories(projectRoot);
+        Path pomFile = projectRoot.resolve("pom.xml");
+        PomFile pom = PomFile.parse(originalPom);
+        Document document = parseSecurely(originalPom);
+        DeclaredJavaLevel declared = declaredJavaLevel(pom, document);
+        int buildRelease = Math.max(MINIMUM_JAVA_RELEASE, classRelease);
+        List<ManualReviewItem> notes = new java.util.ArrayList<>();
+
+        if (declared.release() != null) {
+            Files.write(pomFile, originalPom);
+            if (declared.release() != classRelease) {
+                notes.add(new ManualReviewItem("pom.xml", "Orijinal pom Java " + declared.release()
+                        + " belirtiyor (" + declared.declaredIn() + ") ancak sınıflar Java " + classRelease
+                        + " bytecode ile derlenmiş. pom'daki değer korundu."));
+            }
+            return new OriginalPomResult(pomFile, declared.release(), notes);
+        }
+        if (pom.parent() != null || declared.declaredIn() != null) {
+            // The level comes from the parent pom or from a property this pom cannot resolve alone.
+            Files.write(pomFile, originalPom);
+            return new OriginalPomResult(pomFile, buildRelease, notes);
+        }
+        Element project = document.getDocumentElement();
+        Element properties = directChild(project, "properties");
+        if (properties == null) {
+            properties = insertChild(document, project, "properties", "dependencies", "build");
+        }
+        appendIndented(document, properties, "maven.compiler.release", Integer.toString(buildRelease), 2);
+        writeDocument(document, pomFile);
+        notes.add(new ManualReviewItem("pom.xml", "Orijinal pom Java sürümü belirtmiyor; sınıfların bytecode"
+                + " sürümüne göre maven.compiler.release=" + buildRelease + " eklendi."));
+        return new OriginalPomResult(pomFile, buildRelease, notes);
+    }
+
+    /** A library to add to the original pom: a Maven dependency, or a JAR in lib/ when {@code systemPath} is set. */
+    record AddedDependency(String groupId, String artifactId, String version, String systemPath) { }
+
+    /**
+     * Adds the libraries the original pom does not bring in to its {@code <dependencies>}. The
+     * original entries are not touched; the added ones follow a comment that says where they came from.
+     */
+    public void appendToOriginal(Path pomFile, List<AddedDependency> added) throws IOException {
+        if (added.isEmpty()) {
+            return;
+        }
+        Document document = parseSecurely(Files.readAllBytes(pomFile));
+        Element project = document.getDocumentElement();
+        Element dependencies = directChild(project, "dependencies");
+        if (dependencies == null) {
+            dependencies = insertChild(document, project, "dependencies", "build");
+        }
+        String indent = "\n" + "    ".repeat(2);
+        dependencies.appendChild(document.createTextNode(indent));
+        dependencies.appendChild(document.createComment(
+                " İBB-Phoenix: orijinal pom'un getirmediği, JAR'ın kütüphane klasöründen eklenenler "));
+        for (AddedDependency library : added) {
+            dependencies.appendChild(document.createTextNode(indent));
+            Element dependency = createElement(document, project, "dependency");
+            dependencies.appendChild(dependency);
+            String groupId = library.systemPath() == null ? library.groupId() : "local.recovered";
+            appendIndented(document, dependency, "groupId", groupId, 3);
+            appendIndented(document, dependency, "artifactId", library.artifactId(), 3);
+            appendIndented(document, dependency, "version", library.version(), 3);
+            if (library.systemPath() != null) {
+                appendIndented(document, dependency, "scope", "system", 3);
+                appendIndented(document, dependency, "systemPath", "${project.basedir}/" + library.systemPath(), 3);
+            }
+        }
+        dependencies.appendChild(document.createTextNode("\n    "));
+        writeDocument(document, pomFile);
+    }
+
+    /** The {@code artifactId} and {@code version} a lib/ JAR gets in pom.xml, from its file name. */
+    static AddedDependency localLibrary(String libraryPath) {
+        String fileName = Path.of(libraryPath).getFileName().toString();
+        return new AddedDependency("local.recovered",
+                sanitizeArtifactId(fileName.substring(0, fileName.length() - 4)), "1.0.0", libraryPath);
+    }
+
+    /** Java level from the pom's own properties or its maven-compiler-plugin configuration. */
+    static DeclaredJavaLevel declaredJavaLevel(PomFile pom, Document document) {
+        Map<String, String> properties = pom.effectiveProperties(Map.of());
+        for (String property : List.of("maven.compiler.release", "java.version",
+                "maven.compiler.target", "maven.compiler.source")) {
+            if (pom.properties().containsKey(property)) {
+                Integer release = javaRelease(PomFile.resolve(pom.properties().get(property), properties));
+                return new DeclaredJavaLevel(release, property);
+            }
+        }
+        Element build = directChild(document.getDocumentElement(), "build");
+        Element plugins = build == null ? null : directChild(build, "plugins");
+        if (plugins != null) {
+            for (Element plugin : directChildren(plugins)) {
+                if (!"maven-compiler-plugin".equals(childText(plugin, "artifactId"))) {
+                    continue;
+                }
+                Element configuration = directChild(plugin, "configuration");
+                for (String name : List.of("release", "target", "source")) {
+                    String value = configuration == null ? null : childText(configuration, name);
+                    if (value != null) {
+                        return new DeclaredJavaLevel(
+                                javaRelease(PomFile.resolve(value, properties)), "maven-compiler-plugin " + name);
+                    }
+                }
+            }
+        }
+        return DeclaredJavaLevel.NONE;
+    }
+
+    /** "1.8" → 8, "17" → 17; null for anything else. */
+    static Integer javaRelease(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        if (trimmed.startsWith("1.")) {
+            trimmed = trimmed.substring(2);
+        }
+        return trimmed.matches("\\d{1,2}") ? Integer.valueOf(trimmed) : null;
+    }
+
+    /** Parses untrusted pom bytes: no DOCTYPE, no external entities. */
+    private static Document parseSecurely(byte[] bytes) throws IOException {
+        try {
+            DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+            factory.setNamespaceAware(true);
+            factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+            factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
+            factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+            factory.setXIncludeAware(false);
+            factory.setExpandEntityReferences(false);
+            return factory.newDocumentBuilder().parse(new java.io.ByteArrayInputStream(bytes));
+        } catch (Exception exception) {
+            throw new IOException("Could not parse the original pom.xml: " + exception.getMessage(), exception);
+        }
+    }
+
+    /** Writes the document without re-indenting it, so the original layout stays as it was. */
+    private static void writeDocument(Document document, Path pomFile) throws IOException {
+        try (var output = Files.newOutputStream(pomFile)) {
+            var transformerFactory = TransformerFactory.newInstance();
+            transformerFactory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+            var transformer = transformerFactory.newTransformer();
+            transformer.setOutputProperty(OutputKeys.ENCODING, "UTF-8");
+            transformer.setOutputProperty(OutputKeys.STANDALONE, "no");
+            transformer.transform(new DOMSource(document), new StreamResult(output));
+        } catch (IOException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            throw new IOException("Could not write pom.xml", exception);
+        }
+    }
+
+    /** An element in the pom's own namespace (or none, when the original has none). */
+    private static Element createElement(Document document, Element project, String name) {
+        return project.getNamespaceURI() == null
+                ? document.createElement(name)
+                : document.createElementNS(project.getNamespaceURI(), name);
+    }
+
+    private static void appendIndented(Document document, Element parent, String name, String value, int depth) {
+        if (!parent.hasChildNodes() || parent.getLastChild().getNodeType() != org.w3c.dom.Node.TEXT_NODE) {
+            parent.appendChild(document.createTextNode("\n" + "    ".repeat(depth)));
+        } else {
+            parent.getLastChild().setTextContent("\n" + "    ".repeat(depth));
+        }
+        Element child = createElement(document, document.getDocumentElement(), name);
+        child.setTextContent(value);
+        parent.appendChild(child);
+        parent.appendChild(document.createTextNode("\n" + "    ".repeat(depth - 1)));
+    }
+
+    /** Adds an empty child to {@code <project>} before the first of {@code before} that exists. */
+    private static Element insertChild(Document document, Element project, String name, String... before) {
+        Element child = createElement(document, project, name);
+        org.w3c.dom.Node reference = null;
+        for (String candidate : before) {
+            reference = directChild(project, candidate);
+            if (reference != null) {
+                break;
+            }
+        }
+        if (reference == null) {
+            project.appendChild(document.createTextNode("\n    "));
+            project.appendChild(child);
+            project.appendChild(document.createTextNode("\n"));
+        } else {
+            project.insertBefore(child, reference);
+            project.insertBefore(document.createTextNode("\n\n    "), reference);
+        }
+        return child;
+    }
+
+    private static Element directChild(Element parent, String name) {
+        for (Element child : directChildren(parent)) {
+            if (name.equals(child.getLocalName() != null ? child.getLocalName() : child.getNodeName())) {
+                return child;
+            }
+        }
+        return null;
+    }
+
+    private static List<Element> directChildren(Element parent) {
+        List<Element> children = new java.util.ArrayList<>();
+        for (org.w3c.dom.Node node = parent.getFirstChild(); node != null; node = node.getNextSibling()) {
+            if (node instanceof Element element) {
+                children.add(element);
+            }
+        }
+        return children;
+    }
+
+    private static String childText(Element parent, String name) {
+        Element child = directChild(parent, name);
+        if (child == null) {
+            return null;
+        }
+        String value = child.getTextContent().trim();
+        return value.isEmpty() ? null : value;
     }
 
     private static String projectGroupId(JarMetadata metadata) {

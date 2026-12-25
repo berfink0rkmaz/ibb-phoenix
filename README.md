@@ -128,7 +128,8 @@ Tek komut sırasıyla şunları yapar:
 2. Kütüphaneleri Artifactory'de arar.
 3. Sınıfları Java kaynak koduna çevirir (`src/main/java`).
 4. Kaynak dosyaları kopyalar (`src/main/resources`).
-5. `pom.xml`, `settings.xml` ve README yazar.
+5. `settings.xml`, `pom.xml` ve README yazar. JAR'da orijinal `pom.xml` varsa
+   esas o alınır (bkz. [pom.xml nasıl oluşur](#pomxml-nasıl-oluşur)).
 6. Projede `mvn clean compile` çalıştırır.
 7. `analysis-report.json` ve `summary-report.md` raporlarını yazar.
 
@@ -492,6 +493,45 @@ gerekenler" bölümü hangisi olduğunu yazar:
 Gömülü bir JAR'ın mesajının sonunda "JAR lib/ klasörüne kopyalandı ve pom.xml'e system
 kapsamıyla eklendi." yazar.
 
+### pom.xml nasıl oluşur
+
+Maven ile paketlenen JAR'ların çoğunda uygulamanın orijinal `pom.xml`'i
+`META-INF/maven/<groupId>/<artifactId>/pom.xml` altında durur. Araç bunu en güvenilir
+bilgi olarak kabul eder:
+
+1. **Orijinal pom varsa esas odur.** Dosya olduğu gibi projeye yazılır: `<parent>`,
+   starter'lar, `test` kapsamlı bağımlılıklar, eklentiler (`spring-boot-maven-plugin`
+   dahil) ve Java sürümü korunur.
+2. **Maven pom'u çözer.** Projedeki `settings.xml` ile (yani yalnızca Artifactory'den)
+   `mvn dependency:list` çalışır. Çıkan liste pom'un doğrudan ve geçişli olarak getirdiği
+   bütün kütüphanelerdir. `BOOT-INF/lib` içindeki bir JAR bu listedeyse (dosya adı
+   `artifactId-sürüm.jar` ile birebir) Maven onu zaten getirecektir; pom'a ayrıca
+   eklenmez ve `lib/`'e kopyalanmaz. `pom.properties`'i olmayan JAR'lar da
+   (örneğin `tomcat-embed-core`, `spring-jcl`) böylece doğru `groupId` ile bulunur.
+3. **Yalnızca eksikler eklenir.** Listede olmayan JAR'lar için bilinen kural geçerlidir:
+   Artifactory'de **bulundu** ise pom'a normal bağımlılık, değilse `lib/` üzerinden
+   `system` bağımlılık olarak eklenir. Eklenenler pom'da
+   `<!-- İBB-Phoenix: ... -->` yorumundan sonra durur; orijinal satırlara dokunulmaz.
+4. **Java sürümü.** Orijinal pom'daki değer (`maven.compiler.release`, `java.version`,
+   `maven.compiler.source/target` ya da `maven-compiler-plugin` ayarı) korunur.
+   Sınıfların bytecode sürümünden farklıysa `summary-report.md` bunu yazar. Pom hiç
+   Java sürümü belirtmiyor ve `<parent>`'ı da yoksa bytecode sürümü eklenir.
+5. **Maven pom'u çözemezse orijinal pom yine korunur.** Örneğin depo bir kütüphaneyi
+   vermiyorsa (`401 Unauthorized`, bulunamayan parent) `dependency:list` başarısız olur.
+   Bu durumda orijinal pom olduğu gibi bırakılır, yalnızca 2. ve 3. adımlar (karşılaştırma
+   ve eksiklerin eklenmesi) atlanır; `lib/`'e de bir şey kopyalanmaz. `summary-report.md`
+   "Orijinal pom.xml korundu ancak dependency:list çözülemediği için eksik bağımlılık
+   kontrolü yapılamadı" der ve Maven'ın asıl nedenini ("Nedeni: ...") yazar. Depodaki sorun
+   giderilince proje başka bir şey yapmadan derlenir.
+6. **Geri dönüş.** Yalnızca orijinal pom dosyası okunamıyorsa (bozuk XML) `pom.xml`
+   aşağıdaki gibi analizden üretilir. JAR'da orijinal pom yoksa da (`fixture-simple`,
+   karıştırılmış JAR'lar) akış öncekiyle aynıdır.
+
+`spring-boot-jarmode-*` JAR'ları kütüphane değil, Spring Boot'un paketleme aracıdır;
+orijinal pom kullanıldığında projeye alınmaz (`spring-boot-maven-plugin` paketlerken
+kendisi ekler). `summary-report.md`'nin başındaki "pom.xml kaynağı" satırı hangi yolun
+kullanıldığını söyler.
+
 ### Sürümü bilinmeyen kütüphaneler
 
 İçinde `lib/` olmayan düz JAR'larda kütüphaneler yalnızca paket adından tanınır
@@ -674,10 +714,11 @@ Bu sınırları bilmek, sonucu doğru yorumlamak için önemlidir:
   göre belirlenir.
 - **WAR dosyaları desteklenmez.** Araç JAR dosyaları için tasarlandı; `WEB-INF/classes`
   altındaki sınıflar doğru eşleştirilmez.
-- **Maven koordinatı bulunamayan gömülü kütüphaneler depodan gelmez.** İçinde
-  `pom.properties` olmayan ve paket tablosunda karşılığı bulunmayan kütüphaneler
-  (örneğin `tomcat-embed-core`) "belirsiz" kalır ve `lib/`'den `system` kapsamıyla
-  kullanılır. Bu kütüphanelerin kendi bağımlılıkları Maven tarafından indirilmez.
+- **Orijinal pom'u olmayan JAR'larda Maven koordinatı bulunamayan gömülü kütüphaneler
+  depodan gelmez.** İçinde `pom.properties` olmayan ve paket tablosunda karşılığı
+  bulunmayan kütüphaneler (örneğin `tomcat-embed-core`) "belirsiz" kalır ve `lib/`'den
+  `system` kapsamıyla kullanılır. Bu kütüphanelerin kendi bağımlılıkları Maven
+  tarafından indirilmez. Orijinal pom varsa bu kütüphaneler Maven çözümünden bulunur.
 - **Sürümü hiçbir kaynaktan bulunamayan kütüphaneler pom'a girmez.** Yalnızca paket
   adından tanınan bir kütüphanenin sürümü uygulamanın `pom.xml`'inde, `Class-Path`'te
   ve BOM'larda yoksa raporda görünür ama `pom.xml`'e eklenmez.
@@ -687,8 +728,15 @@ Bu sınırları bilmek, sonucu doğru yorumlamak için önemlidir:
 - **Artifactory kimlik doğrulaması desteklenmez.** Depo kullanıcı adı/şifre isterse
   doğrulama "belirsiz" sonuç verir ve üretilen `settings.xml`'e `<servers>`
   bölümünün elle eklenmesi gerekir.
-- **Proje çalıştırılabilir bir JAR üretmez.** Üretilen `pom.xml` derleme içindir;
-  Spring Boot uygulamaları için `spring-boot-maven-plugin` elle eklenmelidir.
+- **Orijinal pom'u olmayan JAR'larda proje çalıştırılabilir bir JAR üretmez.** Analizden
+  üretilen `pom.xml` derleme içindir; Spring Boot uygulamaları için
+  `spring-boot-maven-plugin` elle eklenmelidir. Orijinal pom kullanıldıysa eklenti
+  zaten pom'dadır ve `mvn package` çalıştırılabilir JAR üretir.
+- **Orijinal pom, depoda olmayan bir kütüphane isterse proje derlenmez.** Pom korunur ama
+  Maven o kütüphaneyi indiremez; raporda hangi kütüphane olduğu ve depo cevabı (ör. `401`)
+  yazar. Kütüphanenin depoya alınması veya depo yetkisinin verilmesi gerekir.
+- **Orijinal pom'u çözmek için Maven bir kez daha çalışır.** `mvn dependency:list`
+  derlemeden önce çalışır ve birkaç saniye ekler; zaman aşımı derlemeyle aynıdır.
 - **Web stüdyosu WAR dosyası kabul etmez.** Yalnızca `.jar` yüklenebilir.
 - **Java Yükseltme stüdyosu henüz yükseltme yapmaz.** Arayüz hazırdır, motoru (backend)
   sonraki geliştirme adımında yazılacaktır.
@@ -705,6 +753,7 @@ Bu sınırları bilmek, sonucu doğru yorumlamak için önemlidir:
 | `Error: Output directory is not empty: ...` | `--output` klasörü dolu. Boş veya hiç olmayan bir klasör adı ver. |
 | `Settings must use --name=value form` | Ayar eşittir işaretsiz yazılmış. `--phoenix.decompiler cfr` yerine `--phoenix.decompiler=cfr` yaz. |
 | `Build status: START_FAILED` | Maven bulunamadı. `mvn -v` çalışıyor mu kontrol et, ya da `--phoenix.maven.executable=/tam/yol/mvn` ver. |
+| Raporda "Orijinal pom.xml korundu ancak dependency:list çözülemediği için eksik bağımlılık kontrolü yapılamadı" | Maven orijinal pom'daki bir kütüphaneyi depodan alamadı. "Nedeni:" kısmına bak: `401 Unauthorized` ise depo bu kütüphaneyi anonim kullanıcıya vermiyor; kütüphaneyi depoya aldır veya yetki iste. Üretilen projede `mvn -B dependency:list` çalıştırınca hangi kütüphane olduğu da görülür. |
 | `Build status: TIMED_OUT` | Derleme 180 saniyeyi aştı (genellikle yavaş ağ). `--phoenix.project-build.timeout-seconds=600` ile süreyi uzat. |
 | Analiz çok uzun sürüyor, raporda `Depodan net cevap alınamadı` | Artifactory'ye ulaşılamıyor. Kurum ağına veya VPN'e bağlan, ya da [kurum ağı dışında denemek](#kurum-ağı-dışında-denemek) bölümüne bak. |
 | Raporda `Maven koordinatı bulunamadı; depoda aranamadı.` | Ağ sorunu değil. Kütüphanenin `groupId`/`artifactId`'si bulunamadığı için depoya hiç sorulmadı. Ayrıntısı [Artifactory ve settings.xml](#artifactory-ve-settingsxml) bölümünde. |
@@ -786,8 +835,9 @@ src/main/resources/
   böylece iki motor aynı ölçüyle değerlendirilir.
 - `RecoveredProjectGenerator` tüm akışı çalıştırır: analiz, decompile
   (`DecompilerSelector` ile seçilen motor), kaynak kopyalama (`JarResourceExtractor`),
-  `pom.xml` ve `lib/` (`MavenProjectDescriptorGenerator`), `settings.xml`
-  (`MavenSettingsWriter`), derleme (`MavenProjectCompiler`) ve özet rapor
+  `settings.xml` (`MavenSettingsWriter`), `pom.xml` ve `lib/`
+  (`MavenProjectDescriptorGenerator`; orijinal pom'u `DeclaredVersionReader` okur,
+  `MavenDependencyLister` Maven ile çözer, `MavenPomGenerator` yazar), derleme (`MavenProjectCompiler`) ve özet rapor
   (`ProjectSummaryReportGenerator`).
 - CLI (`PhoenixCliRunner`) ve REST (`ConversionController`) aynı
   `RecoveredProjectGenerator`'ı kullanır; `AnalysisController` yalnızca analizi çalıştırır.

@@ -191,7 +191,7 @@ public class DecompilerDiffService {
         Set<String> swapped = swappedFiles(job, run);
         DecompilationResult decompilation = withoutErrorsOf(original.decompilation(), swapped);
         ProjectSummaryReport summary = summaryReportGenerator.generate(
-                project, original.analysisReport(), decompilation, build);
+                project, original.analysisReport(), decompilation, build, original.descriptor());
         summaryReportGenerator.write(project, summary);
         RecoveredProjectResult updated = new RecoveredProjectResult(project, original.analysisReport(),
                 decompilation, original.copiedResources(), original.descriptor(), build, summary);

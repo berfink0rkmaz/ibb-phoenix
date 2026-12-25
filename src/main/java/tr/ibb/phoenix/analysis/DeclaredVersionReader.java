@@ -11,6 +11,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.jar.JarEntry;
@@ -102,6 +103,25 @@ public class DeclaredVersionReader {
             }
             VersionedCoordinate parent = pom.parent() != null && pom.parent().complete() ? pom.parent() : null;
             return new DeclaredVersions(pomEntry.getName(), versions, parent, imports, classPath);
+        }
+    }
+
+    /** The application's original pom.xml as it is stored in the JAR, with its entry name. */
+    public record ApplicationPom(String entryName, byte[] bytes) { }
+
+    /**
+     * Reads the application's own pom.xml from {@code META-INF/maven/}, the same file that the
+     * version step uses. Empty when the JAR has none, or several and none is clearly the application's.
+     */
+    public Optional<ApplicationPom> readApplicationPom(Path jarPath, JarMetadata metadata) throws IOException {
+        try (JarFile jarFile = new JarFile(jarPath.toFile())) {
+            JarEntry pomEntry = applicationPom(jarFile, metadata);
+            if (pomEntry == null) {
+                return Optional.empty();
+            }
+            try (InputStream input = jarFile.getInputStream(pomEntry)) {
+                return Optional.of(new ApplicationPom(pomEntry.getName(), input.readAllBytes()));
+            }
         }
     }
 

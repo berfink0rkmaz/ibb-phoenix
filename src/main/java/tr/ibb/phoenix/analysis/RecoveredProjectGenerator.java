@@ -86,10 +86,22 @@ public class RecoveredProjectGenerator {
         listener.stageStarted(RecoveryStage.PROJECT);
         report = report.withDecompilationErrors(decompilation.errors());
         List<String> copiedResources = resourceExtractor.copyResources(inputJar, projectRoot);
-        ProjectDescriptor descriptor = descriptorGenerator.generate(inputJar, report, projectRoot);
+        // settings.xml comes first: when the JAR has its original pom, Maven resolves it while
+        // pom.xml is written, and must use Artifactory for that too.
+        settingsWriter.write(projectRoot);
+        MavenProjectDescriptorGenerator.Result descriptorResult =
+                descriptorGenerator.generateWithReport(inputJar, report, projectRoot);
+        ProjectDescriptor descriptor = descriptorResult.descriptor();
+        report = descriptorResult.report();
         Files.writeString(projectRoot.resolve("analysis-report.json"), analysisService.toJson(report));
         writeProjectFiles(projectRoot, inputJar, decompilation);
-        settingsWriter.write(projectRoot);
+        listener.log("pom.xml: " + switch (descriptor.pomSource()) {
+            case ORIGINAL -> "JAR'daki orijinal pom esas alındı (" + descriptor.originalPomEntry() + ")";
+            case ORIGINAL_UNCHECKED -> "JAR'daki orijinal pom korundu, Maven çözemediği için eksik kontrolü"
+                    + " yapılamadı (" + descriptor.originalPomEntry() + ")";
+            case GENERATED -> "JAR'da orijinal pom yok, analizden üretildi";
+            case GENERATED_AFTER_ORIGINAL_FAILED -> "orijinal pom okunamadı, analizden üretildi";
+        });
         listener.stageFinished(RecoveryStage.PROJECT, "pom.xml, settings.xml ve "
                 + copiedResources.size() + " kaynak dosya yazıldı");
 
@@ -105,7 +117,7 @@ public class RecoveredProjectGenerator {
 
         listener.stageStarted(RecoveryStage.REPORT);
         ProjectSummaryReport summaryReport = summaryReportGenerator.generate(
-                projectRoot, report, decompilation, buildResult);
+                projectRoot, report, decompilation, buildResult, descriptor);
         summaryReportGenerator.write(projectRoot, summaryReport);
         listener.stageFinished(RecoveryStage.REPORT, summaryReport.compiledClasses() + "/"
                 + summaryReport.totalClasses() + " sınıf derlendi");

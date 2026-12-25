@@ -245,6 +245,42 @@ class ProjectSummaryReportGeneratorTest {
     }
 
     @Test
+    void saysTheOriginalPomWasUsedAndListsItsNotes() throws Exception {
+        ProjectDescriptor descriptor = new ProjectDescriptor(temporaryDirectory.resolve("pom.xml"), 11, List.of(),
+                List.of(), ProjectDescriptor.PomSource.ORIGINAL, "META-INF/maven/g/a/pom.xml",
+                List.of(new ManualReviewItem("pom.xml", "Orijinal pom Java 11 belirtiyor")));
+
+        ProjectSummaryReport summary = new ProjectSummaryReportGenerator().generate(
+                temporaryDirectory, analysisOfVersion(50, "Java 6"),
+                DecompilationResult.success("CFR", List.of()),
+                new MavenBuildResult(MavenBuildStatus.SUCCESS, 0, 10, "BUILD SUCCESS"), descriptor);
+
+        assertTrue(summary.toMarkdown().contains("- pom.xml kaynağı: JAR'daki orijinal pom.xml (META-INF/maven/g/a/pom.xml)"));
+        assertTrue(summary.manualActions().contains(new ManualReviewItem("pom.xml", "Orijinal pom Java 11 belirtiyor")));
+        // The original pom keeps its own Java level, so the "built as Java 8" note does not apply.
+        assertFalse(summary.manualActions().stream().anyMatch(item -> item.reason().startsWith("JAR Java 6")));
+    }
+
+    @Test
+    void saysWhenTheOriginalPomWasKeptWithoutTheCheckAndNothingWentToLib() throws Exception {
+        ProjectDescriptor descriptor = new ProjectDescriptor(temporaryDirectory.resolve("pom.xml"), 21, List.of(),
+                List.of(), ProjectDescriptor.PomSource.ORIGINAL_UNCHECKED, "META-INF/maven/g/a/pom.xml", List.of());
+        LibraryCatalogEntry unknown = new LibraryCatalogEntry(null, "spring-jcl", "6.2.19",
+                List.of("BOOT-INF/lib/spring-jcl-6.2.19.jar"), List.of(), ArtifactPresence.UNKNOWN, List.of(), null);
+        JarAnalysisReport analysis = new JarAnalysisReport(
+                new JarContents("app.jar", List.of(), List.of(), List.of(), List.of(), List.of()),
+                List.of(), List.of(), new JarMetadata("app.jar", null, null, null, null, Map.of()), List.of(unknown));
+
+        ProjectSummaryReport summary = new ProjectSummaryReportGenerator().generate(
+                temporaryDirectory, analysis, DecompilationResult.success("CFR", List.of()),
+                new MavenBuildResult(MavenBuildStatus.FAILED, 1, 10, "BUILD FAILURE"), descriptor);
+
+        assertTrue(summary.toMarkdown().contains("eksik bağımlılık kontrolü yapılamadı"));
+        assertTrue(summary.manualActions().stream().anyMatch(item -> item.reason().endsWith(
+                "JAR lib/'e kopyalanmadı; pom.xml orijinal pom olarak bırakıldı.")));
+    }
+
+    @Test
     void doesNotNoteTheJavaVersionForJava8OrNewer() throws Exception {
         ProjectSummaryReport summary = new ProjectSummaryReportGenerator().generate(
                 temporaryDirectory, analysisOfVersion(52, "Java 8"),

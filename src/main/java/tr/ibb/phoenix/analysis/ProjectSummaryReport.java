@@ -17,7 +17,19 @@ public record ProjectSummaryReport(
         List<ManualReviewItem> manualActions,
         MavenBuildStatus buildStatus,
         String compilationSummary,
-        List<String> librariesWithCompletedVersion) {
+        List<String> librariesWithCompletedVersion,
+        String pomSource) {
+
+    /** Creates a report that does not say where pom.xml came from. */
+    public ProjectSummaryReport(
+            int totalClasses, int compiledClasses, List<String> compiledClassNames,
+            List<String> classesNotCompiled, List<String> librariesNotFound, List<String> librariesUnverified,
+            List<ManualReviewItem> manualActions, MavenBuildStatus buildStatus, String compilationSummary,
+            List<String> librariesWithCompletedVersion) {
+        this(totalClasses, compiledClasses, compiledClassNames, classesNotCompiled, librariesNotFound,
+                librariesUnverified, manualActions, buildStatus, compilationSummary, librariesWithCompletedVersion,
+                null);
+    }
 
     /** Creates a report in which no library version was completed from outside its own JAR. */
     public ProjectSummaryReport(
@@ -43,6 +55,9 @@ public record ProjectSummaryReport(
         markdown.append("- Derleme durumu: `").append(buildStatus).append("`\n");
         markdown.append("- JAR'daki sınıf sayısı: ").append(totalClasses).append("\n");
         markdown.append("- Derleme hatası olmayan sınıf sayısı: ").append(compiledClasses).append("\n");
+        if (pomSource != null) {
+            markdown.append("- pom.xml kaynağı: ").append(pomSource).append("\n");
+        }
         markdown.append("- **").append(compilationSummary).append("**\n");
 
         appendList(markdown, "Derleme hatası olmayan sınıflar", compiledClassNames);

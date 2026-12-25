@@ -70,4 +70,11 @@ public record JarAnalysisReport(
                 jarContents, classes, detectedLibraries, mavenMetadata,
                 libraryCatalog, packageLibraryMatches, errors, unreadableClasses);
     }
+
+    /** Returns this report with an updated library list, e.g. after Maven resolved the original pom. */
+    public JarAnalysisReport withLibraryCatalog(List<LibraryCatalogEntry> catalog) {
+        return new JarAnalysisReport(
+                jarContents, classes, detectedLibraries, mavenMetadata,
+                catalog, packageLibraryMatches, decompilationErrors, unreadableClasses);
+    }
 }

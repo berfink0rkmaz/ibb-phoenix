@@ -26,6 +26,15 @@ public class MissingLibraryExtractor {
     /** Extracts every nested JAR that is not FOUND and returns their project-relative paths. */
     public List<String> copyToLib(
             Path sourceJar, Path projectDirectory, Collection<LibraryCatalogEntry> catalog) throws IOException {
+        return copyToLib(sourceJar, projectDirectory, catalog, entry -> true);
+    }
+
+    /**
+     * Same as {@link #copyToLib(Path, Path, Collection)}, but copies only the nested JARs that
+     * {@code wanted} accepts, e.g. the ones the JAR's original pom does not bring in.
+     */
+    public List<String> copyToLib(Path sourceJar, Path projectDirectory, Collection<LibraryCatalogEntry> catalog,
+            java.util.function.Predicate<String> wanted) throws IOException {
         if (sourceJar == null || !Files.isRegularFile(sourceJar)) {
             throw new IOException("JAR file does not exist: " + sourceJar);
         }
@@ -46,7 +55,7 @@ public class MissingLibraryExtractor {
                     continue;
                 }
                 for (String entryName : library.jarEntries()) {
-                    if (!copiedEntries.add(entryName)) {
+                    if (!wanted.test(entryName) || !copiedEntries.add(entryName)) {
                         continue;
                     }
                     if (!(entryName.startsWith("BOOT-INF/lib/") || entryName.startsWith("WEB-INF/lib/"))
