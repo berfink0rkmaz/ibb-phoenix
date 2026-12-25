@@ -1,5 +1,6 @@
 package tr.ibb.phoenix.analysis;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -21,10 +22,19 @@ public class MavenDependencyLister implements DependencyLister {
 
     private final String mavenExecutable;
     private final long timeoutSeconds;
+    private final JdkLocator jdkLocator;
 
+    /** Without a JDK folder: Maven always gets the JDK the tool runs on. */
+    public MavenDependencyLister(String mavenExecutable, long timeoutSeconds) {
+        this(mavenExecutable, timeoutSeconds, JdkLocator.toolJdkOnly());
+    }
+
+    @Autowired
     public MavenDependencyLister(
             @Value("${phoenix.maven.executable:}") String mavenExecutable,
-            @Value("${phoenix.project-build.timeout-seconds:180}") long timeoutSeconds) {
+            @Value("${phoenix.project-build.timeout-seconds:180}") long timeoutSeconds,
+            JdkLocator jdkLocator) {
+        this.jdkLocator = jdkLocator;
         if (timeoutSeconds <= 0) {
             throw new IllegalArgumentException("Build timeout must be greater than zero");
         }
@@ -35,6 +45,12 @@ public class MavenDependencyLister implements DependencyLister {
 
     @Override
     public Result list(Path projectDirectory) throws IOException {
+        return list(projectDirectory, Runtime.version().feature());
+    }
+
+    /** Runs with the same JDK the compile step will use, so both see the project the same way. */
+    @Override
+    public Result list(Path projectDirectory, int javaRelease) throws IOException {
         Path projectRoot = projectDirectory.toAbsolutePath().normalize();
         if (!Files.isRegularFile(projectRoot.resolve("pom.xml"))) {
             throw new IOException("Project has no pom.xml: " + projectRoot);
@@ -44,12 +60,13 @@ public class MavenDependencyLister implements DependencyLister {
         try {
             Process process;
             try {
-                process = new ProcessBuilder(MavenProjectCompiler.command(mavenExecutable, "-B", DEPENDENCY_PLUGIN,
-                        "-DoutputFile=" + outputFile, "-DappendOutput=false"))
+                ProcessBuilder builder = new ProcessBuilder(MavenProjectCompiler.command(mavenExecutable, "-B",
+                        DEPENDENCY_PLUGIN, "-DoutputFile=" + outputFile, "-DappendOutput=false"))
                         .directory(projectRoot.toFile())
                         .redirectErrorStream(true)
-                        .redirectOutput(logFile.toFile())
-                        .start();
+                        .redirectOutput(logFile.toFile());
+                jdkLocator.select(javaRelease, projectRoot).applyTo(builder.environment());
+                process = builder.start();
             } catch (IOException startFailure) {
                 return Result.failed("Maven başlatılamadı: " + startFailure.getMessage());
             }

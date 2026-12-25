@@ -92,7 +92,10 @@ class MavenProjectCompilerTest {
         });
 
         assertEquals(MavenBuildStatus.SUCCESS, result.status());
-        assertEquals(List.of("[INFO] Scanning for projects...", "last line without break"), lines);
+        // The first line says which JDK Maven was given; then Maven's own lines follow.
+        assertEquals(3, lines.size(), lines.toString());
+        assertTrue(lines.get(0).startsWith("[phoenix] Derleme JDK'sı: "), lines.get(0));
+        assertEquals(List.of("[INFO] Scanning for projects...", "last line without break"), lines.subList(1, 3));
         // The marker was written during the build, so the first line arrived before Maven ended.
         assertTrue(result.elapsedMillis() < 4000, "line was streamed before the 5 second fallback");
     }
@@ -106,6 +109,25 @@ class MavenProjectCompilerTest {
 
         assertEquals(MavenBuildStatus.TIMED_OUT, result.status());
         assertTrue(result.elapsedMillis() < 4000);
+    }
+
+    @Test
+    @org.junit.jupiter.api.condition.DisabledOnOs(org.junit.jupiter.api.condition.OS.WINDOWS)
+    void startsMavenWithTheJdkThatMatchesThePomsJavaLevel() throws Exception {
+        Path project = projectDirectory();
+        Path jdk17 = JdkLocatorTest.fakeJdk(temporaryDirectory.resolve("jdks/corretto-17"), "17.0.12");
+        JdkLocatorTest.fakeJdk(temporaryDirectory.resolve("jdks/zulu-8.jdk/Contents/Home"), "1.8.0_504");
+        Path executable = temporaryDirectory.resolve("fake-mvn");
+        Files.writeString(executable, "#!/bin/sh\necho \"JAVA_HOME=$JAVA_HOME\"\n");
+        Files.setPosixFilePermissions(executable, Set.of(PosixFilePermission.OWNER_READ,
+                PosixFilePermission.OWNER_WRITE, PosixFilePermission.OWNER_EXECUTE));
+        MavenProjectCompiler compiler = new MavenProjectCompiler(executable.toString(), 10,
+                new JdkLocator(temporaryDirectory.resolve("jdks").toString()));
+
+        MavenBuildResult result = compiler.cleanCompile(project, 17, line -> { });
+
+        assertTrue(result.output().contains("JAVA_HOME=" + jdk17), result.output());
+        assertTrue(result.buildJdk().startsWith("Java 17 (pom: Java 17, "), result.buildJdk());
     }
 
     private Path projectDirectory() throws Exception {

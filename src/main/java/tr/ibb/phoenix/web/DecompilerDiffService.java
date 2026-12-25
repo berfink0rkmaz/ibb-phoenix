@@ -186,7 +186,7 @@ public class DecompilerDiffService {
             throw new IllegalStateException("Bu işin kurtarma sonucu yok");
         }
         Path project = job.projectDirectory();
-        MavenBuildResult build = buildRunner.cleanCompile(project);
+        MavenBuildResult build = buildRunner.cleanCompile(project, original.descriptor().javaRelease(), line -> { });
         // A class that now uses the other engine's code no longer carries the first engine's errors.
         Set<String> swapped = swappedFiles(job, run);
         DecompilationResult decompilation = withoutErrorsOf(original.decompilation(), swapped);

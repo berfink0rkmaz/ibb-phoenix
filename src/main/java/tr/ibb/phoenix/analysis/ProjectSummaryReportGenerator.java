@@ -54,7 +54,7 @@ public class ProjectSummaryReportGenerator {
         // means a file could not be matched to the project, so no class may be called error-free.
         boolean errorsLocated = !buildSucceeded && !build.compilationErrors().isEmpty()
                 && build.compilationErrors().stream()
-                        .noneMatch(error -> Path.of(error.file()).isAbsolute());
+                        .noneMatch(error -> isAbsoluteOrUnreadable(error.file()));
         Set<String> filesWithErrors = build.compilationErrors().stream()
                 .map(MavenCompilationError::file)
                 .collect(Collectors.toSet());
@@ -198,7 +198,8 @@ public class ProjectSummaryReportGenerator {
                         .distinct()
                         .sorted()
                         .toList(),
-                pomSourceText(descriptor));
+                pomSourceText(descriptor),
+                build.buildJdk());
     }
 
     /** One line on where pom.xml came from; null for callers that do not pass a descriptor. */
@@ -294,5 +295,14 @@ public class ProjectSummaryReportGenerator {
             return String.join(", ", library.jarEntries());
         }
         return String.join(", ", library.classPackages());
+    }
+
+    /** A path the system cannot read (for example on another OS) counts as not inside the project. */
+    private static boolean isAbsoluteOrUnreadable(String file) {
+        try {
+            return Path.of(file).isAbsolute();
+        } catch (java.nio.file.InvalidPathException invalid) {
+            return true;
+        }
     }
 }

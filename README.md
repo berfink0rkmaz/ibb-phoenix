@@ -73,6 +73,11 @@ Ayrıntısı [Kullanım: web stüdyosu](#kullanım-web-stüdyosu) bölümünde.
 - **Java 21 veya üzeri** (`java -version` ile kontrol et)
 - **Maven 3.6.3 veya üzeri**, `PATH` üzerinde (`mvn -v` ile kontrol et).
   Araç, ürettiği projeyi derlemek için de Maven'ı kullanır.
+- **Derleme için JDK'lar (önerilir):** Araç kurtarılan projeyi, pom'unun istediği Java sürümünün
+  JDK'sıyla derler. Bunun için JDK'ların bulunduğu klasör `phoenix.jdks.dir` ile verilir
+  (bkz. [Derleme JDK'sı nasıl seçilir](#derleme-jdksı-nasıl-seçilir)). Verilmezse aracın kendi JDK'sı kullanılır.
+  `application.properties` içinde sunucu makinesi için ayarlıdır (`~/Library/Java/JavaVirtualMachines`);
+  **sunucu başka bir makineye taşınırsa bu yol o makineye göre değiştirilmelidir.**
 - **Java 8 veya sonrasıyla derlenmiş JAR'lar.** Araç bu sürümler için tasarlandı;
   daha eski JAR'lar için [Neler yapamaz](#neler-yapamaz) bölümüne bak.
 - **Kurum ağı veya VPN**: Varsayılan Artifactory adresi
@@ -620,6 +625,45 @@ geliştirme ve deneme içindir**: bu modda "bulundu", kütüphanenin kurum depos
 değil Maven Central'da olduğu anlamına gelir. Varsayılan adres değişmez ve kurum
 içi adres olarak kalır.
 
+## Derleme JDK'sı nasıl seçilir
+
+Maven pom'daki Java sürümünü okur (`maven.compiler.release`, `java.version` …) ama derlemeyi her zaman
+`JAVA_HOME`'daki JDK ile yapar; doğru JDK'yı kendisi seçmez. Bu yüzden araç Maven'ı başlatmadan önce
+`JAVA_HOME`'u projenin sürümüne uyan JDK'ya ayarlar (hem `dependency:list` hem `mvn compile` için).
+
+1. **Projenin sürümü:** JAR'da orijinal pom varsa onun Java sürümü, yoksa sınıfların bytecode sürümü.
+2. **JDK'lar:** `phoenix.jdks.dir` klasörlerindeki (virgülle birden fazla verilebilir) her alt klasör
+   bir JDK sayılır. Sürüm, JDK'nın `release` dosyasından (`JAVA_VERSION="17.0.12"`) okunur; dosya yoksa
+   `bin/java -version` sorulur. Klasör adlarının önemi yoktur, macOS'taki `Contents/Home` yapısı tanınır.
+   İçinde `bin/javac` olmayan klasörler (JRE) atlanır. Klasör her derlemede yeniden okunur; yeni bir JDK
+   eklemek için aracı yeniden başlatmak gerekmez.
+3. **Seçim:**
+   - Aynı sürümde JDK varsa o kullanılır.
+   - Yoksa bir üst sürüm kullanılır (örneğin Java 11 projesi için JDK 17) ve raporda yazar.
+   - **Java 8 istisnası:** pom `--release` kullanıyorsa (`maven.compiler.release` veya `<release>`),
+     JDK 8'in javac'ı bu seçeneği tanımadığı için JDK 8 yerine bir üst JDK seçilir. Projeyi yazan da
+     böyle derlemiştir. Orijinal pom'u olmayan JAR'lar için araç Java 8 projelerinde `release` yerine
+     `maven.compiler.source/target 1.8` yazar; bu projeler JDK 8 ile derlenir (Java 9 ve üstü için
+     `maven.compiler.release` yazılmaya devam eder).
+   - Uygun JDK hiç yoksa (veya ayar boşsa) aracın kendi JDK'sı kullanılır; araç javac içermeyen bir
+     Java ile açıldıysa kullanıcının `JAVA_HOME`'u olduğu gibi kalır.
+4. **Raporda:** `summary-report.md`'de `Derleme JDK'sı` satırı ve Maven konsolunun ilk satırı hangi JDK'nın
+   neden seçildiğini yazar, örneğin `Java 17 (pom: Java 17, /…/corretto-17.0.12/Contents/Home)`.
+
+Varsayılan olarak `src/main/resources/application.properties` içinde
+`phoenix.jdks.dir=~/Library/Java/JavaVirtualMachines` yazılıdır; bu yüzden Run tuşu ve `java -jar` ek ayar
+istemez. Bu yol **sunucu makinesine** aittir (derleme sunucuda yapılır, kullanıcılar tarayıcıdan bağlanır).
+Sunucu başka bir makineye taşınırsa bu satırı o makinedeki JDK klasörüne göre değiştir
+(örneğin Linux'ta `/usr/lib/jvm`, Windows'ta `C:/Program Files/Java`). Komut satırında verilen
+`--phoenix.jdks.dir` bu değeri ezer.
+
+macOS örneği (IntelliJ'nin indirdiği JDK'lar ve sistem klasörü birlikte):
+
+```bash
+java -jar target/ibb-phoenix.jar --phoenix.mode=server \
+  --phoenix.jdks.dir=~/Library/Java/JavaVirtualMachines,/Library/Java/JavaVirtualMachines
+```
+
 ## Ayarlar
 
 Ayarlar komut satırında `--ad=değer` biçiminde verilir. Sunucu modunda da aynı
@@ -630,6 +674,7 @@ Ayarlar komut satırında `--ad=değer` biçiminde verilir. Sunucu modunda da ay
 | `phoenix.decompiler` | `cfr` | Decompiler: `cfr` veya `vineflower`. |
 | `phoenix.artifactory.base-url` | `http://sdlc2:8282/artifactory/repo` | Kütüphane doğrulaması ve üretilen `settings.xml` için depo adresi. |
 | `phoenix.project-build.timeout-seconds` | `180` | Üretilen projenin derlenmesi için süre sınırı (saniye). |
+| `phoenix.jdks.dir` | `~/Library/Java/JavaVirtualMachines` (`application.properties`) | Derleme JDK'larının bulunduğu klasör(ler), virgülle ayrılır. Sunucu makinesine aittir; sunucu değişirse güncellenmelidir. Boşsa aracın kendi JDK'sı kullanılır. Bkz. [Derleme JDK'sı nasıl seçilir](#derleme-jdksı-nasıl-seçilir). |
 | `phoenix.maven.executable` | Windows'ta `mvn.cmd`, diğerlerinde `mvn` | Maven `PATH`'te değilse tam yolu verilir. |
 | `phoenix.maven.local-repository` | (boş) | Verilirse üretilen proje bu yerel Maven deposunu kullanır (testler için). |
 | `phoenix.mode` | (boş) | `server` verilirse REST sunucusu ve web stüdyosu başlar. |
@@ -754,6 +799,8 @@ Bu sınırları bilmek, sonucu doğru yorumlamak için önemlidir:
 | `Settings must use --name=value form` | Ayar eşittir işaretsiz yazılmış. `--phoenix.decompiler cfr` yerine `--phoenix.decompiler=cfr` yaz. |
 | `Build status: START_FAILED` | Maven bulunamadı. `mvn -v` çalışıyor mu kontrol et, ya da `--phoenix.maven.executable=/tam/yol/mvn` ver. |
 | Raporda "Orijinal pom.xml korundu ancak dependency:list çözülemediği için eksik bağımlılık kontrolü yapılamadı" | Maven orijinal pom'daki bir kütüphaneyi depodan alamadı. "Nedeni:" kısmına bak: `401 Unauthorized` ise depo bu kütüphaneyi anonim kullanıcıya vermiyor; kütüphaneyi depoya aldır veya yetki iste. Üretilen projede `mvn -B dependency:list` çalıştırınca hangi kütüphane olduğu da görülür. |
+| Derleme hatalarında `class, interface, or enum expected` (özellikle `record` satırlarında) | Proje Java 16'dan eski bir javac ile derlenmiş. Raporun `Derleme JDK'sı` satırına bak; `phoenix.jdks.dir`'e projenin sürümündeki JDK'yı ekle. |
+| Windows'ta iş `Illegal char <:> at index 2: /C:/...` ile bitiyor | Eski sürümlerdeki bir hata: Maven'ın Windows'taki `/C:/...` yolları okunamıyordu. Güncel sürümde düzeltildi; `mvn package` ile aracı yeniden derle. |
 | `Build status: TIMED_OUT` | Derleme 180 saniyeyi aştı (genellikle yavaş ağ). `--phoenix.project-build.timeout-seconds=600` ile süreyi uzat. |
 | Analiz çok uzun sürüyor, raporda `Depodan net cevap alınamadı` | Artifactory'ye ulaşılamıyor. Kurum ağına veya VPN'e bağlan, ya da [kurum ağı dışında denemek](#kurum-ağı-dışında-denemek) bölümüne bak. |
 | Raporda `Maven koordinatı bulunamadı; depoda aranamadı.` | Ağ sorunu değil. Kütüphanenin `groupId`/`artifactId`'si bulunamadığı için depoya hiç sorulmadı. Ayrıntısı [Artifactory ve settings.xml](#artifactory-ve-settingsxml) bölümünde. |
@@ -837,7 +884,7 @@ src/main/resources/
   (`DecompilerSelector` ile seçilen motor), kaynak kopyalama (`JarResourceExtractor`),
   `settings.xml` (`MavenSettingsWriter`), `pom.xml` ve `lib/`
   (`MavenProjectDescriptorGenerator`; orijinal pom'u `DeclaredVersionReader` okur,
-  `MavenDependencyLister` Maven ile çözer, `MavenPomGenerator` yazar), derleme (`MavenProjectCompiler`) ve özet rapor
+  `MavenDependencyLister` Maven ile çözer, `MavenPomGenerator` yazar), derleme (`MavenProjectCompiler`, JDK seçimi `JdkLocator`) ve özet rapor
   (`ProjectSummaryReportGenerator`).
 - CLI (`PhoenixCliRunner`) ve REST (`ConversionController`) aynı
   `RecoveredProjectGenerator`'ı kullanır; `AnalysisController` yalnızca analizi çalıştırır.

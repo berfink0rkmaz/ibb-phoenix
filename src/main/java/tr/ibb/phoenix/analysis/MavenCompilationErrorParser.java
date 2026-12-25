@@ -1,6 +1,8 @@
 package tr.ibb.phoenix.analysis;
 
+import java.io.File;
 import java.io.IOException;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -14,6 +16,9 @@ final class MavenCompilationErrorParser {
     private static final Pattern DIAGNOSTIC = Pattern.compile(
             "^\\[ERROR]\\s+(.+?\\.java):\\[(\\d+)(?:,(\\d+))?]\\s*(.*)$");
     private static final Pattern DETAIL = Pattern.compile("^\\[ERROR]\\s{2,}(.*)$");
+    /** Maven on Windows writes "/C:/Users/..."; the leading '/' makes the path invalid there. */
+    private static final Pattern SLASH_BEFORE_DRIVE = Pattern.compile("^/[A-Za-z]:[/\\\\].*");
+    private static final boolean WINDOWS = File.separatorChar == '\\';
 
     private MavenCompilationErrorParser() { }
 
@@ -67,12 +72,27 @@ final class MavenCompilationErrorParser {
 
     /** Shortens paths inside the project to "src/main/java/...", always with '/' separators. */
     private static String displayPath(String sourcePath, Path realRoot) {
-        Path source = Path.of(sourcePath);
+        String cleaned = withoutSlashBeforeDrive(sourcePath, WINDOWS);
+        Path source;
+        try {
+            source = Path.of(cleaned);
+        } catch (InvalidPathException invalid) {
+            // A path the system cannot read must not stop the build report; it is kept as text.
+            return cleaned.replace('\\', '/');
+        }
         source = realPath(source.isAbsolute() ? source : realRoot.resolve(source));
         if (source.startsWith(realRoot)) {
             return realRoot.relativize(source).toString().replace('\\', '/');
         }
         return source.toString();
+    }
+
+    /** On Windows turns Maven's "/C:/x/Y.java" into "C:/x/Y.java"; other paths stay as they are. */
+    static String withoutSlashBeforeDrive(String path, boolean windows) {
+        if (windows && SLASH_BEFORE_DRIVE.matcher(path).matches()) {
+            return path.substring(1);
+        }
+        return path;
     }
 
     /**

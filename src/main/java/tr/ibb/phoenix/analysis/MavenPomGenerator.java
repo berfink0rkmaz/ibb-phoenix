@@ -97,8 +97,16 @@ public class MavenPomGenerator {
         addElement(document, project, "version", projectVersion(metadata));
         addElement(document, project, "name", artifactId);
 
+        // Java 8 is written as source/target 1.8: javac 8 does not know --release, so with
+        // "release 8" the project could never be compiled with a real JDK 8 (see JdkLocator).
+        boolean java8 = javaRelease <= 8;
         Element properties = addElement(document, project, "properties", null);
-        addElement(document, properties, "maven.compiler.release", Integer.toString(javaRelease));
+        if (java8) {
+            addElement(document, properties, "maven.compiler.source", "1.8");
+            addElement(document, properties, "maven.compiler.target", "1.8");
+        } else {
+            addElement(document, properties, "maven.compiler.release", Integer.toString(javaRelease));
+        }
         addElement(document, properties, "project.build.sourceEncoding", "UTF-8");
 
         Element build = addElement(document, project, "build", null);
@@ -108,7 +116,12 @@ public class MavenPomGenerator {
         addElement(document, compilerPlugin, "artifactId", "maven-compiler-plugin");
         addElement(document, compilerPlugin, "version", "3.14.1");
         Element configuration = addElement(document, compilerPlugin, "configuration", null);
-        addElement(document, configuration, "release", "${maven.compiler.release}");
+        if (java8) {
+            addElement(document, configuration, "source", "${maven.compiler.source}");
+            addElement(document, configuration, "target", "${maven.compiler.target}");
+        } else {
+            addElement(document, configuration, "release", "${maven.compiler.release}");
+        }
 
         if (!dependencies.isEmpty() || !localLibraries.isEmpty()) {
             Element dependencyList = addElement(document, project, "dependencies", null);

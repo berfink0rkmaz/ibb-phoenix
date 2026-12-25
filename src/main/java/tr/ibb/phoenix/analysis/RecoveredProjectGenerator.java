@@ -107,7 +107,7 @@ public class RecoveredProjectGenerator {
 
         listener.stageStarted(RecoveryStage.BUILD);
         listener.log("$ mvn -B clean compile");
-        MavenBuildResult buildResult = buildRunner.cleanCompile(projectRoot, listener::log);
+        MavenBuildResult buildResult = buildRunner.cleanCompile(projectRoot, descriptor.javaRelease(), listener::log);
         String buildDetail = "Maven: " + buildResult.status() + " (" + buildResult.elapsedMillis() / 1000 + " sn)";
         if (buildResult.successful()) {
             listener.stageFinished(RecoveryStage.BUILD, buildDetail);

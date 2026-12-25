@@ -18,7 +18,19 @@ public record ProjectSummaryReport(
         MavenBuildStatus buildStatus,
         String compilationSummary,
         List<String> librariesWithCompletedVersion,
-        String pomSource) {
+        String pomSource,
+        String buildJdk) {
+
+    /** Creates a report that does not say which JDK compiled the project. */
+    public ProjectSummaryReport(
+            int totalClasses, int compiledClasses, List<String> compiledClassNames,
+            List<String> classesNotCompiled, List<String> librariesNotFound, List<String> librariesUnverified,
+            List<ManualReviewItem> manualActions, MavenBuildStatus buildStatus, String compilationSummary,
+            List<String> librariesWithCompletedVersion, String pomSource) {
+        this(totalClasses, compiledClasses, compiledClassNames, classesNotCompiled, librariesNotFound,
+                librariesUnverified, manualActions, buildStatus, compilationSummary, librariesWithCompletedVersion,
+                pomSource, null);
+    }
 
     /** Creates a report that does not say where pom.xml came from. */
     public ProjectSummaryReport(
@@ -57,6 +69,9 @@ public record ProjectSummaryReport(
         markdown.append("- Derleme hatası olmayan sınıf sayısı: ").append(compiledClasses).append("\n");
         if (pomSource != null) {
             markdown.append("- pom.xml kaynağı: ").append(pomSource).append("\n");
+        }
+        if (buildJdk != null) {
+            markdown.append("- Derleme JDK'sı: ").append(buildJdk).append("\n");
         }
         markdown.append("- **").append(compilationSummary).append("**\n");
 

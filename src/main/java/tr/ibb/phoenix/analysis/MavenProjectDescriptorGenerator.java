@@ -115,7 +115,7 @@ public class MavenProjectDescriptorGenerator {
 
         DependencyLister.Result listed;
         try {
-            listed = dependencyLister.list(projectDirectory);
+            listed = dependencyLister.list(projectDirectory, written.javaRelease());
         } catch (IOException exception) {
             listed = DependencyLister.Result.failed(exception.getMessage());
         }

@@ -75,4 +75,25 @@ class MavenCompilationErrorParserTest {
 
         assertEquals(2, errors.size());
     }
+
+    @Test
+    void removesTheSlashThatMavenWritesBeforeAWindowsDrive() {
+        assertEquals("C:/Users/a/proje/src/main/java/demo/A.java",
+                MavenCompilationErrorParser.withoutSlashBeforeDrive("/C:/Users/a/proje/src/main/java/demo/A.java", true));
+        assertEquals("D:\\proje\\A.java",
+                MavenCompilationErrorParser.withoutSlashBeforeDrive("/D:\\proje\\A.java", true));
+        // On macOS/Linux "/C:/..." is a valid absolute path and is left alone.
+        assertEquals("/C:/x/A.java", MavenCompilationErrorParser.withoutSlashBeforeDrive("/C:/x/A.java", false));
+        assertEquals("/Users/a/A.java", MavenCompilationErrorParser.withoutSlashBeforeDrive("/Users/a/A.java", true));
+    }
+
+    @Test
+    void keepsAPathTheSystemCannotReadAsTextInsteadOfFailing() {
+        // A NUL character is invalid on every OS, like "C:" is invalid after a leading '/' on Windows.
+        String output = "[ERROR] /bad\u0000dir/A.java:[3,5] cannot find symbol";
+
+        List<MavenCompilationError> errors = MavenCompilationErrorParser.parse(output, temporaryDirectory);
+
+        assertEquals(List.of(new MavenCompilationError("/bad\u0000dir/A.java", 3, 5, "cannot find symbol")), errors);
+    }
 }

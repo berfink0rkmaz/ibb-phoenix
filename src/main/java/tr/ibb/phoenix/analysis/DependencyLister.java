@@ -13,6 +13,11 @@ public interface DependencyLister {
     /** Resolves the project's dependencies with the project's own settings.xml. */
     Result list(Path projectDirectory) throws IOException;
 
+    /** Same as {@link #list(Path)} with the JDK for Java {@code javaRelease}, where the lister can choose one. */
+    default Result list(Path projectDirectory, int javaRelease) throws IOException {
+        return list(projectDirectory);
+    }
+
     /** One resolved artifact, as {@code mvn dependency:list} prints it. */
     record ResolvedDependency(
             String groupId, String artifactId, String type, String classifier, String version, String scope) {

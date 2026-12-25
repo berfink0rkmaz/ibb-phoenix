@@ -17,4 +17,13 @@ public interface ProjectBuildRunner {
     default MavenBuildResult cleanCompile(Path projectDirectory, Consumer<String> outputLines) throws IOException {
         return cleanCompile(projectDirectory);
     }
+
+    /**
+     * Same as {@link #cleanCompile(Path, Consumer)} for a project that asks for Java
+     * {@code javaRelease}; runners that can choose a JDK use the matching one.
+     */
+    default MavenBuildResult cleanCompile(Path projectDirectory, int javaRelease, Consumer<String> outputLines)
+            throws IOException {
+        return cleanCompile(projectDirectory, outputLines);
+    }
 }

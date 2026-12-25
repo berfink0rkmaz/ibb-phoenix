@@ -170,7 +170,7 @@ class OriginalPomDescriptorTest {
         assertEquals(ProjectDescriptor.PomSource.GENERATED, descriptor.pomSource());
         assertNull(descriptor.originalPomEntry());
         assertEquals(List.of(), asked, "Maven is not asked when there is no original pom");
-        assertTrue(Files.readString(descriptor.pomFile()).contains("<maven.compiler.release>8</maven.compiler.release>"));
+        assertTrue(Files.readString(descriptor.pomFile()).contains("<maven.compiler.target>1.8</maven.compiler.target>"));
     }
 
     @Test

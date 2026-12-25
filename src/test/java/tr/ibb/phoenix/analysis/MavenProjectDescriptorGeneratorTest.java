@@ -46,9 +46,14 @@ class MavenProjectDescriptorGeneratorTest {
         assertEquals(8, generated.javaRelease());
         assertEquals(List.of("com.fasterxml.jackson.core:jackson-databind"),
                 generated.declaredDependencies());
-        assertTrue(pom.contains("<maven.compiler.release>8</maven.compiler.release>"));
+        // Java 8 is written as source/target 1.8, so a real JDK 8 can compile it (javac 8 has no --release).
+        assertTrue(pom.contains("<maven.compiler.source>1.8</maven.compiler.source>"));
+        assertTrue(pom.contains("<maven.compiler.target>1.8</maven.compiler.target>"));
+        assertFalse(pom.contains("release"), pom);
+        assertFalse(JdkLocator.usesReleaseFlag(generated.pomFile()));
         assertTrue(pom.contains("<artifactId>maven-compiler-plugin</artifactId>"));
-        assertTrue(pom.contains("<release>${maven.compiler.release}</release>"));
+        assertTrue(pom.contains("<source>${maven.compiler.source}</source>"));
+        assertTrue(pom.contains("<target>${maven.compiler.target}</target>"));
         assertTrue(pom.contains("<artifactId>jackson-databind</artifactId>"));
         assertTrue(pom.contains("<version>2.13.5</version>"));
         assertTrue(pom.contains("<scope>system</scope>"));
@@ -65,7 +70,23 @@ class MavenProjectDescriptorGeneratorTest {
     }
 
     @Test
-    void buildsJarsOlderThanJava8WithRelease8(@TempDir Path temporaryDirectory) throws Exception {
+    void keepsTheReleaseOptionForJava9AndNewer(@TempDir Path temporaryDirectory) throws Exception {
+        JarAnalysisReport report = new JarAnalysisReport(
+                new JarContents("modern.jar", List.of(), List.of(), List.of(), List.of(), List.of()),
+                List.of(new ClassFileInfo("example.Modern", 61, "Java 17", List.of(), List.of())),
+                List.of(),
+                new JarMetadata("modern.jar", null, null, null, null, Map.of()),
+                List.of());
+
+        String pom = Files.readString(new MavenPomGenerator().generate(temporaryDirectory, report).pomFile());
+
+        assertTrue(pom.contains("<maven.compiler.release>17</maven.compiler.release>"));
+        assertTrue(pom.contains("<release>${maven.compiler.release}</release>"));
+        assertFalse(pom.contains("maven.compiler.source"));
+    }
+
+    @Test
+    void buildsJarsOlderThanJava8AsJava8(@TempDir Path temporaryDirectory) throws Exception {
         JarAnalysisReport report = new JarAnalysisReport(
                 new JarContents("legacy.jar", List.of(), List.of(), List.of(), List.of(), List.of()),
                 List.of(new ClassFileInfo("example.Legacy", 50, "Java 6", List.of(), List.of())),
@@ -75,9 +96,9 @@ class MavenProjectDescriptorGeneratorTest {
 
         PomGenerationResult pom = new MavenPomGenerator().generate(temporaryDirectory, report);
 
-        // JDK 21 cannot compile for release 6; the build would fail before reaching any class.
+        // Current JDKs cannot compile for Java 6; the build would fail before reaching any class.
         assertEquals(8, pom.javaRelease());
-        assertTrue(Files.readString(pom.pomFile()).contains("<maven.compiler.release>8</maven.compiler.release>"));
+        assertTrue(Files.readString(pom.pomFile()).contains("<maven.compiler.target>1.8</maven.compiler.target>"));
     }
 
     private static LibraryCatalogEntry library(
