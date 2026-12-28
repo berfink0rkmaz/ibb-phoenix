@@ -15,7 +15,8 @@
     const base = "/web/jobs/" + encodeURIComponent(workspace.dataset.jobId);
 
     const tabButtons = Array.from(workspace.querySelectorAll(".studio-tab[data-tab]"));
-    const picker = document.getElementById("compare-class");
+    const search = document.getElementById("compare-search");
+    const results = document.getElementById("compare-results");
     const reasons = document.getElementById("compare-reasons");
     const status = document.getElementById("compare-status");
     const swapButton = document.getElementById("compare-swap");
@@ -65,8 +66,7 @@
             if (overview && entryOf(path)) {
                 showTab("compare");
                 swapNote = null;
-                picker.value = path;
-                loadClass(path);
+                selectClass(path);
                 return;
             }
             pendingPath = path;
@@ -110,51 +110,128 @@
         selectPath = selectPath || pendingPath;
         pendingPath = null;
         const review = data.classes.filter(function (entry) { return entry.review; });
-        const others = data.classes.filter(function (entry) { return !entry.review; });
-        const groups = [];
-        if (review.length) {
-            groups.push(optionGroup("⚠ İnceleme Önerilir (" + review.length + ")", review, true));
-        }
-        if (others.length) {
-            groups.push(optionGroup("Diğer sınıflar (" + others.length + ")", others, false));
-        }
-        picker.replaceChildren.apply(picker, groups);
-        picker.disabled = data.classes.length === 0;
+        search.disabled = data.classes.length === 0;
+        search.placeholder = "Sınıf adı ara…";
         if (!data.classes.length) {
             setStatus("Projede karşılaştırılacak .java dosyası yok.");
             return;
         }
         const wanted = selectPath && data.classes.some(function (entry) { return entry.path === selectPath; })
             ? selectPath : data.classes[0].path;
-        picker.value = wanted;
         if (!swapNote) setStatus(review.length
-            ? review.length + " sınıf incelenmeli. Listenin başında ⚠ ile gösteriliyorlar."
+            ? review.length + " sınıf incelenmeli. Arama listesinin başında ⚠ ile gösteriliyorlar."
             : "İki motor da bütün sınıfları sorunsuz çevirdi; farklar yalnızca yazım biçiminde olabilir.");
-        loadClass(wanted);
+        selectClass(wanted);
     }
 
-    function optionGroup(label, entries, warn) {
-        const group = document.createElement("optgroup");
-        group.label = label;
-        entries.forEach(function (entry) {
-            const option = document.createElement("option");
-            option.value = entry.path;
-            const name = entry.path.replace(/^src\/main\/java\//, "").replace(/\.java$/, "").replace(/\//g, ".");
-            option.textContent = (warn ? "⚠ " : "") + name
-                + (entry.currentEngine !== overview.primaryEngine ? "  [" + entry.currentEngine + "]" : "");
-            group.appendChild(option);
-        });
-        return group;
+    /** "src/main/java/a/b/Foo.java" → "Foo": the list shows class names without the package. */
+    function simpleName(path) {
+        return path.replace(/^.*\//, "").replace(/\.java$/, "");
     }
+
+    /** "src/main/java/a/b/Foo.java" → "a.b.Foo", shown only as a tooltip. */
+    function fullName(path) {
+        return path.replace(/^src\/main\/java\//, "").replace(/\.java$/, "").replace(/\//g, ".");
+    }
+
+    function selectClass(path) {
+        search.value = simpleName(path);
+        closeResults();
+        loadClass(path);
+    }
+
+    // ---------- Class search ----------
+
+    let matches = [];
+    let active = -1;
+
+    /** Classes whose simple name contains the typed text; classes to review come first. */
+    function findMatches(text) {
+        const query = text.trim().toLocaleLowerCase("tr");
+        const found = overview.classes.filter(function (entry) {
+            return simpleName(entry.path).toLocaleLowerCase("tr").includes(query);
+        });
+        return found.filter(function (entry) { return entry.review; })
+            .concat(found.filter(function (entry) { return !entry.review; }));
+    }
+
+    function openResults() {
+        if (!overview || search.disabled) {
+            return;
+        }
+        matches = findMatches(current && search.value === simpleName(current.path) ? "" : search.value);
+        active = -1;
+        const items = matches.map(function (entry, index) {
+            const item = document.createElement("li");
+            item.setAttribute("role", "option");
+            item.title = fullName(entry.path);
+            item.classList.toggle("review", entry.review);
+            item.textContent = (entry.review ? "⚠ " : "") + simpleName(entry.path)
+                + (entry.currentEngine !== overview.primaryEngine ? "  [" + entry.currentEngine + "]" : "");
+            item.addEventListener("mousedown", function (event) {
+                event.preventDefault();
+                swapNote = null;
+                selectClass(matches[index].path);
+            });
+            return item;
+        });
+        if (!items.length) {
+            const empty = document.createElement("li");
+            empty.className = "empty";
+            empty.textContent = "Bu adla sınıf yok.";
+            items.push(empty);
+        }
+        results.replaceChildren.apply(results, items);
+        results.hidden = false;
+        search.setAttribute("aria-expanded", "true");
+    }
+
+    function closeResults() {
+        results.hidden = true;
+        search.setAttribute("aria-expanded", "false");
+        active = -1;
+    }
+
+    function highlight(index) {
+        const items = results.querySelectorAll("li[role=option]");
+        if (!items.length) {
+            return;
+        }
+        active = (index + items.length) % items.length;
+        items.forEach(function (item, i) { item.setAttribute("aria-selected", String(i === active)); });
+        items[active].scrollIntoView({ block: "nearest" });
+    }
+
+    search.addEventListener("focus", openResults);
+    search.addEventListener("input", openResults);
+    search.addEventListener("blur", function () {
+        closeResults();
+        if (current) {
+            search.value = simpleName(current.path);
+        }
+    });
+    search.addEventListener("keydown", function (event) {
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            if (results.hidden) openResults();
+            highlight(active + (event.key === "ArrowDown" ? 1 : -1));
+        } else if (event.key === "Enter") {
+            event.preventDefault();
+            const pick = matches[active >= 0 ? active : 0];
+            if (pick) {
+                swapNote = null;
+                selectClass(pick.path);
+                search.blur();
+            }
+        } else if (event.key === "Escape" && !results.hidden) {
+            event.stopPropagation();
+            search.blur();
+        }
+    });
 
     function entryOf(path) {
         return overview && overview.classes.find(function (entry) { return entry.path === path; });
     }
-
-    picker.addEventListener("change", function () {
-        swapNote = null;
-        loadClass(picker.value);
-    });
 
     // ---------- One class ----------
 
@@ -199,7 +276,7 @@
         const path = current.path;
         const engine = swapButton.dataset.engine;
         swapButton.disabled = true;
-        picker.disabled = true;
+        search.disabled = true;
         setStatus("Sınıf " + engine + " çıktısıyla değiştiriliyor ve Maven yeniden derliyor…", "busy");
         fetch(base + "/compare/swap?path=" + encodeURIComponent(path) + "&engine=" + encodeURIComponent(engine),
             { method: "POST" })
@@ -222,7 +299,7 @@
                 updateSwapButton();
             })
             .finally(function () {
-                picker.disabled = false;
+                search.disabled = false;
             });
     });
 

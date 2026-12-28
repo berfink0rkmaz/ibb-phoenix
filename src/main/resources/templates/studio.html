@@ -79,27 +79,7 @@
                 </ul>
             </article>
 
-            <!-- 3. Dependency distribution -->
-            <article class="glass-panel bento-card" id="card-deps">
-                <h2 class="card-label">Bağımlılıklar</h2>
-                <p class="card-main"><span th:text="${s.librariesTotal()}">30</span> kütüphane</p>
-                <div class="dep-bar" th:if="${s.librariesTotal() > 0}" aria-hidden="true">
-                    <span class="dep-found" th:style="|flex-grow: ${s.librariesFound()}|"></span>
-                    <span class="dep-unverified" th:style="|flex-grow: ${s.librariesUnverified()}|"></span>
-                    <span class="dep-missing" th:style="|flex-grow: ${s.librariesNotFound()}|"></span>
-                </div>
-                <ul class="legend">
-                    <li><span class="dot dep-found"></span>Artifactory'de bulundu <strong data-testid="found" th:text="${s.librariesFound()}">25</strong></li>
-                    <li><span class="dot dep-unverified"></span>Doğrulanamadı <strong data-testid="unverified" th:text="${s.librariesUnverified()}">3</strong></li>
-                    <li><span class="dot dep-missing"></span>Bulunamadı <strong data-testid="not-found" th:text="${s.librariesNotFound()}">2</strong></li>
-                </ul>
-                <p class="muted small" th:if="${s.compiled()}"
-                   th:text="|Sürümü BOM / POM'dan tamamlanan: ${s.librariesVersionCompleted()} · lib/'e alınan JAR: ${s.librariesCopiedToLib()}|">
-                    Sürümü BOM / POM'dan tamamlanan: 4 · lib/'e alınan JAR: 2
-                </p>
-            </article>
-
-            <!-- 4. Detected technologies -->
+            <!-- 3. Detected technologies -->
             <article class="glass-panel bento-card" id="card-tech">
                 <h2 class="card-label">Tespit edilen teknolojiler</h2>
                 <p class="muted" th:if="${#lists.isEmpty(s.technologies())}">Bilinen bir framework bulunamadı.</p>
@@ -170,9 +150,11 @@
                 <div class="compare-bar">
                     <label class="compare-picker">
                         <span class="card-label">Sınıf</span>
-                        <select id="compare-class" disabled>
-                            <option>Yükleniyor…</option>
-                        </select>
+                        <!-- Search by class name; the list shows names without the package. -->
+                        <input type="search" id="compare-search" placeholder="Yükleniyor…" disabled
+                               autocomplete="off" spellcheck="false" role="combobox"
+                               aria-autocomplete="list" aria-expanded="false" aria-controls="compare-results">
+                        <ul id="compare-results" class="compare-results" role="listbox" hidden></ul>
                     </label>
                     <p id="compare-reasons" class="compare-reasons small"></p>
                     <div class="compare-actions">

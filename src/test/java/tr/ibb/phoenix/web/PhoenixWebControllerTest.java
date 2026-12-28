@@ -128,9 +128,6 @@ class PhoenixWebControllerTest {
         assertTrue(html.contains("ring-ok"));
         assertTrue(html.contains("data-testid=\"compiled\">41<"));
         assertTrue(html.contains("data-testid=\"total\">43<"));
-        assertTrue(html.contains("data-testid=\"found\">25<"));
-        assertTrue(html.contains("data-testid=\"unverified\">3<"));
-        assertTrue(html.contains("data-testid=\"not-found\">2<"));
         assertTrue(html.contains("pom.xml hedefi: Java 8"));
         assertTrue(html.contains("Spring Boot"));
         assertTrue(html.contains("href=\"/web/jobs/job-7/report.md\""));

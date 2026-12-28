@@ -525,7 +525,7 @@ a.primary-button, a.icon-button { text-decoration: none; display: inline-flex; a
 
 .bento {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 16px;
 }
 @media (max-width: 960px) { .bento { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -861,8 +861,8 @@ body.editor-fullscreen-open .stage { z-index: 60; }
     background: var(--bg);
 }
 .compare-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 16px; }
-.compare-picker { display: flex; flex-direction: column; gap: 4px; min-width: 260px; flex: 1 1 320px; max-width: 520px; }
-.compare-picker select {
+.compare-picker { position: relative; display: flex; flex-direction: column; gap: 4px; min-width: 260px; flex: 1 1 320px; max-width: 520px; }
+.compare-picker input {
     padding: 7px 10px;
     border-radius: 8px;
     border: 1px solid var(--panel-border);
@@ -872,6 +872,32 @@ body.editor-fullscreen-open .stage { z-index: 60; }
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-size: 12.5px;
 }
+.compare-results {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    z-index: 20;
+    margin: 4px 0 0;
+    padding: 4px;
+    list-style: none;
+    max-height: 320px;
+    overflow-y: auto;
+    border-radius: 8px;
+    border: 1px solid var(--panel-border);
+    background: var(--bg);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+}
+.compare-results li {
+    padding: 6px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12.5px;
+}
+.compare-results li[aria-selected="true"], .compare-results li:hover { background: var(--accent-soft); }
+.compare-results li.review { color: var(--warn); }
+.compare-results li.empty { cursor: default; color: var(--text-muted); }
 .compare-reasons { flex: 1 1 200px; margin: 0; color: var(--warn); align-self: center; }
 .compare-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-left: auto; }
 .compare-legend { display: inline-flex; align-items: center; gap: 6px; }

@@ -264,13 +264,12 @@ bekler (`phoenix.web.max-parallel-jobs`).
 
 ### Stüdyo: başarı karnesi ve indirme
 
-Biten bir işte "Stüdyoda Aç →" düğmesi `/studio/{id}` sayfasını açar. Üstte 4 kart vardır:
+Biten bir işte "Stüdyoda Aç →" düğmesi `/studio/{id}` sayfasını açar. Üstte 3 kart vardır:
 
 | Kart | Gösterdiği |
 |---|---|
 | Derleme | Dairesel halka: derlenen sınıf yüzdesi ve `41/43 sınıf derlendi` gibi sayılar. |
 | Java sürümü | En çok kullanılan bytecode sürümü, sürüm başına sınıf sayısı ve `pom.xml` hedefi. |
-| Bağımlılıklar | Artifactory'de bulunan, doğrulanamayan ve bulunamayan kütüphane dağılımı. |
 | Tespit edilen teknolojiler | Uygulama kodunun kullandığı framework aileleri. |
 
 Kartlardaki sayılar `summary-report.md` ile aynı kaynaktan gelir. **Rapor (.md)** düğmesi
@@ -302,9 +301,10 @@ röntgen işlerinde proje olmadığı için bu iki düğme ve kod sekmeleri gör
 
 - Sekme ilk açıldığında, işte seçilmeyen ikinci motor aynı JAR'ı arka planda bir kez
   çevirir (büyük JAR'larda birkaç dakika sürebilir).
-- **Sınıf seçici:** İncelenmesi gereken sınıflar (bir motorun çeviremediği, dosya
-  üretmediği veya derleme hatası olan sınıflar) listenin başında **⚠ İnceleme Önerilir**
-  grubunda, nedenleriyle gösterilir.
+- **Sınıf arama:** Arama kutusuna sınıf adı yazılır; liste paket adı olmadan yalnızca sınıf
+  adını gösterir (örneğin `ArabaliVapurGecisApplication`). İncelenmesi gereken sınıflar (bir
+  motorun çeviremediği, dosya üretmediği veya derleme hatası olan sınıflar) listenin başında
+  **⚠** ile, seçilince nedenleriyle gösterilir.
 - **Yan yana karşılaştırma:** Solda işin motoru, sağda diğer motor. Satırlar
   eşleştirilir: kırmızı yalnız solda, yeşil yalnız sağda, sarı iki tarafta farklı olan
   satırdır. İki taraf birlikte kayar.
@@ -894,7 +894,7 @@ src/main/resources/
   arka planda çalıştırır, `WebJobStore` 1 saatlik geçmişi tutar, `WebJob` olayları
   `SseEmitter` ile tarayıcıya gönderir. `PhoenixWebController` sayfaları,
   `PhoenixWebJobController` JSON ve indirme uçlarını sunar.
-- Stüdyo servisleri: `Scorecard` (4 kart, `ProjectSummaryReport`'tan),
+- Stüdyo servisleri: `Scorecard` (3 kart, `ProjectSummaryReport`'tan),
   `ProjectTreeBuilder` ve `FileMarkers` (ağaç ve hata sayıları),
   `SourceCrossReferenceService` ("Nerede Kullanılmış?"), `DecompilerDiffService`
   (ikinci motor, sınıf değiştirme ve yeniden derleme), `DependencyTable` (Sekme 3),
