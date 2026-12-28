@@ -305,6 +305,31 @@
         });
     }
 
+    // ---------- Full screen for the terminal ----------
+
+    const terminalPanel = terminal.closest(".terminal-panel");
+    const fullscreenButton = document.getElementById("terminal-fullscreen");
+    const FULLSCREEN_TITLE = fullscreenButton.title;
+
+    /** Same as the editor and the comparison: only the terminal fills the window. */
+    function setFullscreen(on) {
+        terminalPanel.classList.toggle("fullscreen", on);
+        document.body.classList.toggle("editor-fullscreen-open", on);
+        fullscreenButton.setAttribute("aria-pressed", String(on));
+        fullscreenButton.textContent = on ? "✕ Tam ekrandan çık" : "⛶";
+        fullscreenButton.title = on ? "Terminali küçült" : FULLSCREEN_TITLE;
+    }
+
+    fullscreenButton.addEventListener("click", function () {
+        setFullscreen(!terminalPanel.classList.contains("fullscreen"));
+    });
+
+    document.addEventListener("keydown", function (event) {
+        if (event.key === "Escape" && terminalPanel.classList.contains("fullscreen")) {
+            setFullscreen(false);
+        }
+    });
+
     function el(tag, className, text) {
         const node = document.createElement(tag);
         if (className) {

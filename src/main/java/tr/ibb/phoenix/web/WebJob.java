@@ -198,6 +198,8 @@ public final class WebJob {
     }
 
     synchronized void log(String line) {
+        // Secrets are masked before the line is kept or sent to the browser.
+        line = LogRedactor.redact(line);
         if (logs.size() == MAX_LOG_LINES) {
             logs.removeFirst();
             droppedLogLines++;

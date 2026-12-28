@@ -355,8 +355,9 @@ kopyalayan **Görünenleri kopyala** düğmesi de vardır.
 - **Stüdyoda Satıra Git →** dosyayı Kod Stüdyosu'nda hatalı satırda açar.
   **Vineflower Diff ile Karşılaştır →** sınıfı Sekme 2'de açar.
 - **Maven terminali:** Son derlemenin çıktısı. **Sadece [ERROR] satırlarını filtrele**
-  anahtarı, terminal içi arama (eşleşmeler sarı) ve **Logu kopyala** düğmesi vardır. Çok
-  uzun çıktılarda son 2 MB gösterilir.
+  anahtarı, terminal içi arama (eşleşmeler sarı), **Logu kopyala** ve **⛶** (terminali tam
+  ekran yapar; tekrar basınca veya Esc ile çıkılır) düğmeleri vardır. Çok uzun çıktılarda
+  son 2 MB gösterilir.
 
 ### Java Yükseltme stüdyosu (modül 2)
 

@@ -60,7 +60,6 @@ public class JarAnalysisService {
         JarContents contents = jarInspector.inspect(jarPath);
         ClassAnalysisResult classAnalysis = jarClassAnalyzer.analyzeAll(jarPath);
         List<ClassFileInfo> classes = classAnalysis.classes();
-        List<DetectedLibrary> detectedLibraries = frameworkDetector.detect(classes);
         JarMetadata metadata = jarMetadataReader.read(jarPath);
         List<String> referencedPackages = classes.stream()
                 .flatMap(classInfo -> classInfo.externalPackages().stream())
@@ -73,6 +72,8 @@ public class JarAnalysisService {
         List<LibraryCatalogEntry> libraries = libraryVersionResolver == null
                 ? catalog.mergedLibraries()
                 : libraryVersionResolver.complete(jarPath, metadata, catalog.mergedLibraries());
+        // Technologies come from the classes' imports and from the library list.
+        List<DetectedLibrary> detectedLibraries = frameworkDetector.detect(classes, libraries);
         return new JarAnalysisReport(
                 contents, classes, detectedLibraries, metadata,
                 libraries, catalog.packageMatches(), List.of(),

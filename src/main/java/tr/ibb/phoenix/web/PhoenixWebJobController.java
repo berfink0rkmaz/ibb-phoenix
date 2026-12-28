@@ -259,7 +259,8 @@ public class PhoenixWebJobController {
         if (recovery == null || recovery.buildResult() == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Bu iş için Maven çıktısı yok");
         }
-        String output = recovery.buildResult().output() == null ? "" : recovery.buildResult().output();
+        // Secrets are masked before the log is sent to the browser.
+        String output = recovery.buildResult().output() == null ? "" : LogRedactor.redact(recovery.buildResult().output());
         if (output.length() > MAX_MAVEN_LOG_CHARS) {
             int cut = output.indexOf('\n', output.length() - MAX_MAVEN_LOG_CHARS);
             output = "[… Maven çıktısının başı kısaltıldı, son " + MAX_MAVEN_LOG_CHARS / 1024 + " KB gösteriliyor …]\n"

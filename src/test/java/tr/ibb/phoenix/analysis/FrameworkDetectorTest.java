@@ -63,4 +63,34 @@ class FrameworkDetectorTest {
         assertEquals("Java EE (javax)", detected.getFirst().name());
         assertEquals(List.of("javax.persistence"), detected.getFirst().matchedPackages());
     }
+
+    @Test
+    void recognizesTechnologiesFromTheLibraryList() {
+        List<LibraryCatalogEntry> libraries = List.of(
+                library("org.benf", "cfr"),
+                library("org.vineflower", "vineflower"),
+                library("org.ow2.asm", "asm"),
+                library("org.thymeleaf", "thymeleaf-spring6"),
+                library("org.apache.tomcat.embed", "tomcat-embed-core"),
+                library("org.springframework.boot", "spring-boot-starter-web"),
+                library("ch.qos.logback", "logback-classic"),
+                library("org.benfx", "lookalike"));
+
+        List<DetectedLibrary> detected = frameworkDetector.detect(List.of(), libraries);
+
+        assertEquals(
+                List.of("ASM", "CFR", "Logback", "Spring", "Spring Boot", "Spring MVC",
+                        "Thymeleaf", "Tomcat", "Vineflower"),
+                detected.stream().map(DetectedLibrary::name).toList());
+        DetectedLibrary mvc = detected.stream()
+                .filter(library -> library.name().equals("Spring MVC"))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(List.of("org.springframework.boot:spring-boot-starter-web"), mvc.matchedPackages());
+    }
+
+    private static LibraryCatalogEntry library(String groupId, String artifactId) {
+        return new LibraryCatalogEntry(groupId, artifactId, "1.0", List.of(), List.of(),
+                ArtifactPresence.FOUND, List.of(), null);
+    }
 }
