@@ -76,6 +76,14 @@ Ayrıntısı [Kullanım: web stüdyosu](#kullanım-web-stüdyosu) bölümünde.
 - **Derleme için JDK'lar (önerilir):** Araç kurtarılan projeyi, pom'unun istediği Java sürümünün
   JDK'sıyla derler. Bunun için JDK'ların bulunduğu klasör `phoenix.jdks.dir` ile verilir
   (bkz. [Derleme JDK'sı nasıl seçilir](#derleme-jdksı-nasıl-seçilir)). Verilmezse aracın kendi JDK'sı kullanılır.
+- **Sunucunun dil ayarı UTF-8 olmalı (Java Yükseltme'de zip yükleme için).** Java, dosya
+  adlarını diske program başlarken işletim sisteminden aldığı kodlamayla yazar; bu çalışırken
+  değiştirilemez. Sunucu bugün bir Mac'tir ve macOS her zaman UTF-8 kullanır, bu yüzden Türkçe
+  dosya adları (ş, ğ, İ...) sorunsuz açılır. **Sunucu değişirse:** dil ayarı UTF-8 olmayan bir
+  Linux makinede (ör. `LANG=C`) Türkçe adlı dosya içeren zip'ler `Malformed input or input
+  contains unmappable characters` hatasıyla reddedilir. Sunucuyu orada `LANG=tr_TR.UTF-8` (ya da
+  `LANG=C.UTF-8`) ile başlatın. Zip'teki adların okunması (UTF-8, olmazsa Windows'un CP857'si)
+  bundan bağımsızdır; ayrıntısı `ProjectArchiveImporter` sınıfının yorumundadır.
   `application.properties` içinde sunucu makinesi için ayarlıdır (`~/Library/Java/JavaVirtualMachines`);
   **sunucu başka bir makineye taşınırsa bu yol o makineye göre değiştirilmelidir.**
 - **Java 8 veya sonrasıyla derlenmiş JAR'lar.** Araç bu sürümler için tasarlandı;
@@ -369,9 +377,51 @@ javax.annotation, activation) eklenmesi ve isteğe bağlı `javax.*` → `jakart
 dönüşümü. Sonuçta değişen dosyalar öncesi/sonrası farkıyla, Maven derleme sonucu ve
 yükseltilmiş projenin ZIP'i gösterilir.
 
-> **Durum:** Şu an yalnızca arayüz hazırdır. Yükseltmeyi yapan motor (backend) henüz
-> yazılmadı; sayfa bunu bir uyarıyla söyler ve başlat düğmesi pasif kalır. Arayüzün
-> beklediği uç noktalar aşağıdaki tabloda "planlanan" olarak işaretlidir.
+> **Durum:** Arayüz hazırdır; dönüşüm motoru (backend) adım adım yazılıyor
+> ("Java yükseltme backend planı", 16 adım).
+> Hedefler iki yönlü olacak: 8, 11, 17, 21, 25 arasında yukarı ve aşağı. Bitenler: 1. iş ve
+> depolama, 2. proje yükleme, 3. kaynak sürüm tespiti. Dönüşümü yapan kurallar ve başlat
+> ucu henüz yok; sayfa hâlâ "motor henüz hazır değil" uyarısını gösterir ve yeni uçlara
+> bağlı değildir (ön yüz bağlantısı 13. adımda). Kalan uç noktalar aşağıdaki tabloda
+> "planlanan" olarak işaretlidir.
+
+**Dönüşüm işi.** Her dönüşüm kendi işidir (`UpgradeJob`, durum `NONE` → `RUNNING` →
+`READY`/`FAILED`) ve kendi klasöründe çalışır: geçici klasör altında
+`ibb-phoenix-upgrade/upgrade-<id>/`. Proje iki kez kopyalanır: `before/` hiç değişmez,
+`after/` kuralların çalışacağı kopyadır. Kopyalara `target/`, `.git/`, `.idea/`, `.vscode/`,
+`.settings/` klasörleri (her modülde) ve sembolik bağlar alınmaz. İş, bittikten 1 saat sonra
+(başlatılmamışsa oluşturulduktan 1 saat sonra) klasörüyle silinir (`phoenix.web.job-retention`);
+çalışan iş silinmez. Uygulama yeniden başlarken eski `upgrade-*` klasörleri temizlenir. Bir iş
+bir kez dönüştürülür; yeni dönüşüm yeni iş ister.
+
+**Proje nereden gelir?** İki yol vardır:
+
+- **Maven projesi (.zip) yükleme:** Yalnızca `.zip` kabul edilir. `pom.xml` zip'in kökünde ya da
+  her şeyi içeren tek bir üst klasörde olmalıdır (GitHub'ın "Download ZIP"i gibi:
+  `demo-main/pom.xml`); ikisinde de varsa kök seçilir, daha derindeki pom'lar modül sayılır.
+  macOS'un eklediği `__MACOSX/` ve `.DS_Store` hiç dikkate alınmaz ve kopyalanmaz. Zip doğrudan
+  `before/` içine açılır (üst klasör atılarak), sonra `after/`'a kopyalanır; yüklenen zip
+  saklanmaz. Dosya adları UTF-8 okunur, okunamazsa Windows'un Türkçe kod sayfası CP857 ile
+  tekrar denenir. `build.gradle` varsa "Gradle projeleri desteklenmiyor", pom yoksa
+  "Zip'te pom.xml bulunamadı" hatası döner.
+- **Kurtarılmış proje:** Son 1 saatte tam kurtarması başarıyla biten ve proje klasörü duran
+  bir iş (hızlı röntgen olmaz). Proje adı JAR'ın adıdır.
+
+> **Uyarı:** Zip güvenliği (zip-slip yani `../` ile klasör dışına yazma, dosya sayısı ve boyut
+> sınırı) planın 14. adımındadır ve henüz yoktur. O adıma kadar yalnızca güvendiğiniz kendi
+> zip'lerinizi yükleyin.
+
+**Kaynak sürüm tespiti.** İş oluşturulurken kök `pom.xml`'den Java sürümü bir kez okunur
+(`SourceReleaseDetector`). Kurtarma akışının orijinal pom için kullandığı kurallar aynen
+kullanılır (`MavenPomGenerator.declaredJavaLevel`): sırasıyla `maven.compiler.release`,
+`java.version`, `maven.compiler.target`, `maven.compiler.source`, sonra
+`maven-compiler-plugin`'in `release`, `target`, `source` ayarı; `1.8` → 8. `${...}`
+değişkenleri pom'un (ve varsa parent'ın) özellikleriyle çözülür. Kök pom'da değer yoksa ve
+parent pom projenin içindeyse (`<relativePath>`), oradan okunur. Modüllere bakılmaz. Hiçbir şey
+tahmin edilmez: bulunamazsa `sourceRelease` boş döner, `sourceMessage` nedenini söyler (ör.
+"pom.xml'deki maven.compiler.release değeri çözülemedi", "parent pom projenin içinde olmadığı
+için okunamadı") ve sayfa sürümü kullanıcıya sordurur. Listede olmayan sürümler (ör. 1.6, 15)
+olduğu gibi döner, `supported: false` ile işaretlenir.
 
 ### Web uç noktaları
 
@@ -391,9 +441,14 @@ Arayüzün kullandığı uç noktalar `/web/jobs` altındadır. Komut satırı v
 | `GET /web/jobs/{id}/dependencies` | Sekme 3: kütüphaneler, grupları ve `<dependency>` blokları. |
 | `GET /web/jobs/{id}/bytecode` | Sekme 4: sınıflar, okunamayan sınıflar ve paket haritası. |
 | `GET /web/jobs/{id}/resolution`, `/maven-log` | Sekme 5: inceleme listesi ve son Maven çıktısı (metin). |
-| `POST /web/upgrade/{id}?target=&modules=&jakarta=` | *Planlanan:* yükseltmeyi başlatır. |
-| `GET /web/upgrade/{id}` | *Planlanan:* durum (`NONE`/`RUNNING`/`READY`/`FAILED`), değişen dosyalar, notlar, derleme sonucu, son log satırları. |
+| `POST /web/upgrade` | Maven projesi zip'ini yükler (`file`) ve dönüşüm işi açar. `201` ve iş bilgisi döner. |
+| `POST /web/upgrade/from-recovery/{recoveryId}` | Kurtarılmış bir işin projesinden dönüşüm işi açar. `201`; iş yoksa `404`, uygun değilse `409`. |
+| `GET /web/upgrade/{id}` | İş bilgisi: `id`, `projectName`, `recoveryJobId`, `state`, `sourceRelease`, `sourceOrigin` (ör. `pom.xml, maven.compiler.release`), `sourceMessage`, `supported`. *Planlanan ek:* değişen dosyalar, notlar, derleme sonucu, son log satırları. |
+| `POST /web/upgrade/{id}?target=&modules=&jakarta=` | *Planlanan:* dönüşümü başlatır. |
 | `GET /web/upgrade/{id}/diff?path=`, `/project.zip` | *Planlanan:* bir dosyanın öncesi/sonrası ve yükseltilmiş projenin ZIP'i. |
+
+`/web/upgrade` uçlarının hataları `{"error": "..."}` biçimindedir: `400` (boş dosya, `.zip`
+değil, bozuk zip, pom.xml yok, Gradle projesi), `404` (iş yok), `409` (kurtarma işi uygun değil).
 
 Dosya okuyan bütün uçlar istenen yolu `normalize()` edip proje klasörünün içinde kalıp
 kalmadığını (`startsWith`) kontrol eder; `../` ile proje dışına çıkılamaz. Bu kurallar
@@ -680,7 +735,7 @@ Ayarlar komut satırında `--ad=değer` biçiminde verilir. Sunucu modunda da ay
 | `phoenix.maven.local-repository` | (boş) | Verilirse üretilen proje bu yerel Maven deposunu kullanır (testler için). |
 | `phoenix.mode` | (boş) | `server` verilirse REST sunucusu ve web stüdyosu başlar. |
 | `phoenix.web.max-parallel-jobs` | `2` | Web stüdyosunda aynı anda çalışabilecek iş sayısı. |
-| `phoenix.web.job-retention` | `PT1H` | Web işlerinin ve klasörlerinin saklanma süresi (ISO-8601 süre). |
+| `phoenix.web.job-retention` | `PT1H` | Web işlerinin ve Java dönüşüm işlerinin, klasörleriyle birlikte saklanma süresi (ISO-8601 süre). Dönüşüm işleri geçici klasör altında `ibb-phoenix-upgrade` içinde tutulur. |
 | `phoenix.web.work-directory` | geçici klasör altında `ibb-phoenix-web` | Web işlerinin yüklenen JAR'ı ve üretilen projesi için çalışma klasörü. |
 | `server.port` | `8080` | Sunucu portu. |
 | `spring.servlet.multipart.max-file-size` | `200MB` | REST ile yüklenebilecek en büyük dosya. `max-request-size` ile birlikte değiştirilmelidir. |
@@ -812,6 +867,9 @@ Bu sınırları bilmek, sonucu doğru yorumlamak için önemlidir:
 | Ctrl+K tarayıcının kendi arama kutusunu açıyor | Mac'te ⌘K kullan ya da üst bardaki arama kutusuna tıkla. |
 | "Kopyala" çalışmıyor | Pano izni yalnızca `localhost` veya `https` üzerinde tam çalışır; başka bir adresten açıldıysa tarayıcı izin vermeyebilir. |
 | Safari tam ekrandayken Esc Safari'yi de küçültüyor | Safari'nin kendi davranışıdır, sayfa engelleyemez. Editördeki "✕ Tam ekrandan çık" düğmesini kullan. |
+| Java Yükseltme zip yüklemesinde `Malformed input or input contains unmappable characters` | Sunucunun dil ayarı UTF-8 değil (çoğunlukla Linux'ta `LANG=C`), Türkçe dosya adları diske yazılamıyor. Sunucuyu `LANG=tr_TR.UTF-8` ile başlat. Bkz. [Gereksinimler](#gereksinimler). |
+| Java Yükseltme: "Zip'te pom.xml bulunamadı" | `pom.xml` zip'in kökünde veya tek üst klasöründe değil (ör. iki üst klasör var ya da daha derinde). Zip'i proje klasöründen yeniden oluştur. |
+| Java Yükseltme: "Gradle projeleri desteklenmiyor" | Yalnızca Maven projeleri dönüştürülür. |
 | REST'te `413` | Dosya 200 MB'tan büyük. Sunucuyu `--spring.servlet.multipart.max-file-size=500MB --spring.servlet.multipart.max-request-size=500MB` ile başlat. |
 
 ## Geliştiriciler için
@@ -848,6 +906,7 @@ src/main/java/tr/ibb/phoenix/
 ├── archive/    JAR içeriği, metadata, kaynaklar ve iç JAR taraması
 ├── cli/        Komut satırı argümanları ve ibb-phoenix komutunun çalıştırılması
 ├── decompile/  CFR ve Vineflower adaptörleri ile sonuç modelleri
+├── upgrade/    Java dönüşümü (modül 2): iş ve depolama, zip açma, kaynak sürüm tespiti
 └── web/        Thymeleaf web stüdyosu: sayfalar, iş yönetimi, SSE, ağaç, karşılaştırma
 
 src/main/resources/
@@ -900,8 +959,12 @@ src/main/resources/
   `SourceCrossReferenceService` ("Nerede Kullanılmış?"), `DecompilerDiffService`
   (ikinci motor, sınıf değiştirme ve yeniden derleme), `DependencyTable` (Sekme 3),
   `BytecodeInspector` (Sekme 4), `ResolutionCenter` (Sekme 5), `ProjectFiles` (yol
-  güvenliği). Java Yükseltme sayfasını `PhoenixWebController` sunar; yükseltme motoru
-  (`PhoenixUpgradeController`, `JavaUpgradeService`) henüz yoktur.
+  güvenliği). Java Yükseltme sayfasını `PhoenixWebController` sunar.
+- Java dönüşümü (`upgrade/` paketi, yapım aşamasında): `UpgradeJobStore` işleri ve
+  `before/`/`after/` klasörlerini tutar, `ProjectArchiveImporter` zip'i açar,
+  `SourceReleaseDetector` kaynak sürümü okur (`SourceRelease`). Uçları
+  `web/PhoenixUpgradeController` sunar; uygun kurtarma işi kuralı `PhoenixWebController.upgradable`
+  ile ortaktır. Kuralları çalıştıracak `JavaUpgradeService` henüz yoktur.
 - `ApiExceptionHandler` yalnızca `tr.ibb.phoenix.api` paketine uygulanır
   (`basePackages`), böylece REST hata cevapları Thymeleaf sayfalarını etkilemez.
 

@@ -120,7 +120,7 @@ public class PhoenixWebController {
     }
 
     /** A finished full recovery whose project folder is still there can be upgraded. */
-    private static boolean upgradable(WebJob job) {
+    static boolean upgradable(WebJob job) {
         return job.profile() == WebJobProfile.FULL && job.status() == WebJob.Status.SUCCEEDED
                 && job.projectDirectory() != null;
     }

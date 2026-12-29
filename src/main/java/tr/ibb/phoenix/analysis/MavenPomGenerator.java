@@ -179,7 +179,7 @@ public class MavenPomGenerator {
     // ---------- The JAR's original pom.xml ----------
 
     /** Where the original pom states the Java level; {@code release} is null when it does not. */
-    record DeclaredJavaLevel(Integer release, String declaredIn) {
+    public record DeclaredJavaLevel(Integer release, String declaredIn) {
         static final DeclaredJavaLevel NONE = new DeclaredJavaLevel(null, null);
     }
 
@@ -283,9 +283,38 @@ public class MavenPomGenerator {
                 sanitizeArtifactId(fileName.substring(0, fileName.length() - 4)), "1.0.0", libraryPath);
     }
 
+    /**
+     * The Java level a pom states, for other packages (the Java upgrade reads the source release
+     * with it). {@code ${...}} values may also use the parent pom's properties.
+     *
+     * @param parentPom the parent pom.xml, or null when it is not at hand
+     */
+    public static DeclaredJavaLevel declaredJavaLevel(byte[] pom, byte[] parentPom) throws IOException {
+        Map<String, String> inherited = parentPom == null ? Map.of() : PomFile.parse(parentPom).effectiveProperties(Map.of());
+        return declaredJavaLevel(PomFile.parse(pom), parseSecurely(pom), inherited);
+    }
+
+    /**
+     * Where the pom's parent is, as {@code <relativePath>} says: null when the pom has no parent,
+     * "" when {@code <relativePath/>} is empty (do not look on disk), and Maven's default
+     * {@code ../pom.xml} when it is not given.
+     */
+    public static String parentRelativePath(byte[] pom) throws IOException {
+        Element parent = directChild(parseSecurely(pom).getDocumentElement(), "parent");
+        if (parent == null) {
+            return null;
+        }
+        Element relativePath = directChild(parent, "relativePath");
+        return relativePath == null ? "../pom.xml" : relativePath.getTextContent().trim();
+    }
+
     /** Java level from the pom's own properties or its maven-compiler-plugin configuration. */
     static DeclaredJavaLevel declaredJavaLevel(PomFile pom, Document document) {
-        Map<String, String> properties = pom.effectiveProperties(Map.of());
+        return declaredJavaLevel(pom, document, Map.of());
+    }
+
+    private static DeclaredJavaLevel declaredJavaLevel(PomFile pom, Document document, Map<String, String> inherited) {
+        Map<String, String> properties = pom.effectiveProperties(inherited);
         for (String property : List.of("maven.compiler.release", "java.version",
                 "maven.compiler.target", "maven.compiler.source")) {
             if (pom.properties().containsKey(property)) {
