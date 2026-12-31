@@ -22,6 +22,7 @@
         <asm.version>9.11.1</asm.version>
         <cfr.version>0.152</cfr.version>
         <vineflower.version>1.12.0</vineflower.version>
+        <javaparser.version>3.29.0</javaparser.version>
     </properties>
 
     <dependencies>
@@ -34,6 +35,12 @@
             <groupId>org.benf</groupId>
             <artifactId>cfr</artifactId>
             <version>${cfr.version}</version>
+        </dependency>
+        <!-- Java upgrade (module 2): reads and rewrites Java sources, keeping their layout. -->
+        <dependency>
+            <groupId>com.github.javaparser</groupId>
+            <artifactId>javaparser-core</artifactId>
+            <version>${javaparser.version}</version>
         </dependency>
         <dependency>
             <groupId>org.ow2.asm</groupId>

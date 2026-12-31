@@ -380,8 +380,8 @@ yükseltilmiş projenin ZIP'i gösterilir.
 > **Durum:** Arayüz hazırdır; dönüşüm motoru (backend) adım adım yazılıyor
 > ("Java yükseltme backend planı", 16 adım).
 > Hedefler iki yönlü olacak: 8, 11, 17, 21, 25 arasında yukarı ve aşağı. Bitenler: 1. iş ve
-> depolama, 2. proje yükleme, 3. kaynak sürüm tespiti. Dönüşümü yapan kurallar ve başlat
-> ucu henüz yok; sayfa hâlâ "motor henüz hazır değil" uyarısını gösterir ve yeni uçlara
+> depolama, 2. proje yükleme, 3. kaynak sürüm tespiti, 4. kural motoru iskeleti (kural seti
+> henüz boş). Dönüşümü yapan kurallar ve başlat ucu henüz yok; sayfa hâlâ "motor henüz hazır değil" uyarısını gösterir ve yeni uçlara
 > bağlı değildir (ön yüz bağlantısı 13. adımda). Kalan uç noktalar aşağıdaki tabloda
 > "planlanan" olarak işaretlidir.
 
@@ -422,6 +422,43 @@ tahmin edilmez: bulunamazsa `sourceRelease` boş döner, `sourceMessage` nedenin
 "pom.xml'deki maven.compiler.release değeri çözülemedi", "parent pom projenin içinde olmadığı
 için okunamadı") ve sayfa sürümü kullanıcıya sordurur. Listede olmayan sürümler (ör. 1.6, 15)
 olduğu gibi döner, `supported: false` ile işaretlenir.
+
+**Kural motoru.** `JavaUpgradeService` dönüşümü `after/` kopyası üzerinde çalıştırır.
+`UpgradePlanner` dönüşümü yan yana sürümler arasındaki adımlara böler: 8→21 = 8→11, 11→17,
+17→21; 21→8 = 21→17, 17→11, 11→8. İki tür kural vardır ve türünü kuralın `RuleRegistry`
+içinde eklendiği liste belirler:
+
+- **Adım kuralı** tek bir sürüm sınırına aittir ve yalnızca o adımda çalışır (ör. 8→11'de
+  JAXB ekleme, 17→11'de record geri yazma). Her özellik kendi adımında bir kez değişir; aynı
+  kod iki kez dönüştürülmez.
+- **Dönüşüm kuralı** sürüm zincirinden bağımsızdır ve bütün dönüşümde bir kez çalışır (ör.
+  pom.xml'e doğrudan hedef sürümü yazmak; ara sürümler yazılmaz).
+
+Sıra: önce adım kuralları adım sırasıyla, sonra dönüşüm kuralları; pom hedef sürümünü yazan
+kural en sondadır. Her kural kaynak, hedef ve o anki adımı görür (`UpgradeContext`).
+Ara sürümlerde derleme yapılmaz; proje en sonda bir kez, hedef JDK ile derlenecektir
+(planın 11. adımı). `javax.*` → `jakarta.*` standart dönüşümde yapılmaz; bu geçiş Java
+sürümüne değil Spring Boot 3 / Jakarta geçişine bağlıdır (plan, 8. adım).
+
+Java dosyaları JavaParser ile okunur ve yazılır (`JavaSources`): bütün modüllerdeki
+`src/main/java` ve `src/test/java` (`target/` hariç), Java 25 sözdizimiyle (aşağı yönlü
+dönüşümde record gibi yeni yapılar da okunabilsin diye). Bir kural yalnızca değiştirdiği
+kısmı yeniden yazdırır, dosyanın geri kalanı olduğu gibi kalır; böylece önce/sonra farkında
+yalnızca gerçek değişiklikler görünür. UTF-8 okunamayan veya ayrıştırılamayan dosya
+değiştirilmez, elle incelenecekler listesine bir kez yazılır ve dönüşüm sürer.
+
+İş iki liste tutar. **Yapılanlar** (`appliedNotes`): bir satırın neden ve hangi kural
+tarafından değiştiğini söyler (ör. "8→11 adımında pom.xml'e jaxb-api eklendi"); önce/sonra
+farkı bunu gösteremez. **Elle incelenecekler** (`manualReviewNotes`): farkta hiç görünmeyen
+ama kullanıcının bakması gereken uyarılar ve okunamayan dosyalar. Her not adımı, kuralı,
+dosyayı ve satırı taşır. Hangi dosyaların değiştiği `before/` ile `after/` karşılaştırmasından,
+hangi adımların çalıştığı kaynak ve hedef sürümden (`UpgradePlanner`) çıktığı için ayrıca
+tutulmaz. İş üç sürüm bilgisi taşır: `detectedJavaVersion` (pom.xml'den tespit edilen),
+`sourceJavaVersion` (dönüşümün başladığı, kullanıcının seçtiği) ve `targetJavaVersion` (hedef). Bir kural hata verirse sonraki kurallar çalışmaz, iş `FAILED` olur ve
+hata mesajı yeri söyler (ör. "8→11 adımında 'JAXB bağımlılıkları' kuralı hata verdi: …");
+o ana kadar toplananlar saklanır. Geçersiz kaynak/hedef (aynı sürüm, listede olmayan sürüm)
+işi başlatmaz, iş `NONE` kalır. Listeler sayfada 13. adımda, indirilebilir raporda 16. adımda
+gösterilecek.
 
 ### Web uç noktaları
 
@@ -906,7 +943,7 @@ src/main/java/tr/ibb/phoenix/
 ├── archive/    JAR içeriği, metadata, kaynaklar ve iç JAR taraması
 ├── cli/        Komut satırı argümanları ve ibb-phoenix komutunun çalıştırılması
 ├── decompile/  CFR ve Vineflower adaptörleri ile sonuç modelleri
-├── upgrade/    Java dönüşümü (modül 2): iş ve depolama, zip açma, kaynak sürüm tespiti
+├── upgrade/    Java dönüşümü (modül 2): iş ve depolama, zip açma, kaynak sürüm tespiti, kural motoru
 └── web/        Thymeleaf web stüdyosu: sayfalar, iş yönetimi, SSE, ağaç, karşılaştırma
 
 src/main/resources/
@@ -962,9 +999,12 @@ src/main/resources/
   güvenliği). Java Yükseltme sayfasını `PhoenixWebController` sunar.
 - Java dönüşümü (`upgrade/` paketi, yapım aşamasında): `UpgradeJobStore` işleri ve
   `before/`/`after/` klasörlerini tutar, `ProjectArchiveImporter` zip'i açar,
-  `SourceReleaseDetector` kaynak sürümü okur (`SourceRelease`). Uçları
-  `web/PhoenixUpgradeController` sunar; uygun kurtarma işi kuralı `PhoenixWebController.upgradable`
-  ile ortaktır. Kuralları çalıştıracak `JavaUpgradeService` henüz yoktur.
+  `SourceReleaseDetector` kaynak sürümü okur (`SourceRelease`). `JavaUpgradeService` kuralları
+  çalıştırır: `UpgradePlanner` adımları (`UpgradeStep`) çıkarır, `RuleRegistry` adım ve
+  dönüşüm kurallarını (`UpgradeRule`) tutar, kurallar `UpgradeContext` alır ve `RuleResult`
+  (notlar: `UpgradeNote`) döner, `JavaSources` Java dosyalarını JavaParser ile okuyup yazar.
+  Uçları `web/PhoenixUpgradeController` sunar; uygun kurtarma işi kuralı
+  `PhoenixWebController.upgradable` ile ortaktır. Dönüşümü başlatan uç henüz yoktur (13. adım).
 - `ApiExceptionHandler` yalnızca `tr.ibb.phoenix.api` paketine uygulanır
   (`basePackages`), böylece REST hata cevapları Thymeleaf sayfalarını etkilemez.
 

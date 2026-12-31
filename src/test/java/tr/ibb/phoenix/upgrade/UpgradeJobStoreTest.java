@@ -73,10 +73,10 @@ class UpgradeJobStoreTest {
         MutableClock clock = new MutableClock(Instant.parse("2026-12-29T10:00:00Z"));
         UpgradeJobStore store = store(clock);
         UpgradeJob finished = store.create(sampleProject(), "a.zip", null);
-        finished.start(21);
+        finished.start(8, 21);
         finished.succeed();
         UpgradeJob running = store.create(sampleProject("p2"), "b.zip", null);
-        running.start(17);
+        running.start(11, 17);
         UpgradeJob notStarted = store.create(sampleProject("p3"), "c.zip", null);
 
         store.removeExpired();
@@ -125,8 +125,8 @@ class UpgradeJobStoreTest {
         }
         assertEquals("demo.zip", job.projectName());
         assertEquals(null, job.recoveryJobId());
-        assertEquals(null, job.sourceRelease().release(), "the pom states no Java release");
-        assertEquals("Java sürümü pom.xml'de belirtilmemiş", job.sourceRelease().message());
+        assertEquals(null, job.detectedJavaVersion().release(), "the pom states no Java release");
+        assertEquals("Java sürümü pom.xml'de belirtilmemiş", job.detectedJavaVersion().message());
         assertTrue(store.find(job.id()).isPresent());
     }
 

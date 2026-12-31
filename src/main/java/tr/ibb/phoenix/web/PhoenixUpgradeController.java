@@ -49,7 +49,7 @@ public class PhoenixUpgradeController {
     public record UpgradeJobView(String id, String projectName, String recoveryJobId, UpgradeState state,
                                  Integer sourceRelease, String sourceOrigin, String sourceMessage, boolean supported) {
         static UpgradeJobView of(UpgradeJob job) {
-            SourceRelease source = job.sourceRelease();
+            SourceRelease source = job.detectedJavaVersion();
             return new UpgradeJobView(job.id(), job.projectName(), job.recoveryJobId(), job.state(),
                     source.release(), source.origin(), source.message(), source.supported());
         }

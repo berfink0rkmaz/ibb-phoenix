@@ -138,7 +138,7 @@ class PhoenixUpgradeControllerTest {
     @Test
     void returnsTheJobWithItsSourceRelease() throws Exception {
         UpgradeJob job = upgradeJob("up-3", "demo.zip", null);
-        when(job.sourceRelease()).thenReturn(new SourceRelease(null, null, "Java sürümü pom.xml'de belirtilmemiş"));
+        when(job.detectedJavaVersion()).thenReturn(new SourceRelease(null, null, "Java sürümü pom.xml'de belirtilmemiş"));
         when(upgradeJobs.find("up-3")).thenReturn(Optional.of(job));
         when(upgradeJobs.find("missing")).thenReturn(Optional.empty());
 
@@ -163,7 +163,7 @@ class PhoenixUpgradeControllerTest {
         when(job.projectName()).thenReturn(projectName);
         when(job.recoveryJobId()).thenReturn(recoveryJobId);
         when(job.state()).thenReturn(UpgradeState.NONE);
-        when(job.sourceRelease()).thenReturn(new SourceRelease(17, "pom.xml, maven.compiler.release", null));
+        when(job.detectedJavaVersion()).thenReturn(new SourceRelease(17, "pom.xml, maven.compiler.release", null));
         return job;
     }
 }

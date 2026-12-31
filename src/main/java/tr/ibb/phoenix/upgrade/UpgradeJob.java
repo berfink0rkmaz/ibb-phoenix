@@ -17,9 +17,12 @@ public final class UpgradeJob {
     private final Instant createdAt;
     private final Clock clock;
 
-    private SourceRelease sourceRelease = SourceRelease.notFound("Kaynak sürüm henüz okunmadı");
+    private SourceRelease detectedJavaVersion = SourceRelease.notFound("Kaynak sürüm henüz okunmadı");
     private UpgradeState state = UpgradeState.NONE;
-    private Integer targetRelease;
+    private java.util.List<UpgradeNote> appliedNotes = java.util.List.of();
+    private java.util.List<UpgradeNote> manualReviewNotes = java.util.List.of();
+    private Integer sourceJavaVersion;
+    private Integer targetJavaVersion;
     private String error;
     private Instant finishedAt;
 
@@ -67,22 +70,30 @@ public final class UpgradeJob {
         return createdAt;
     }
 
-    /** The Java release read from the project's pom.xml when the job was created. */
-    public synchronized SourceRelease sourceRelease() {
-        return sourceRelease;
+    /**
+     * The Java version read from the project's pom.xml when the job was created. The user may
+     * start the conversion from another version; that one is {@link #sourceJavaVersion()}.
+     */
+    public synchronized SourceRelease detectedJavaVersion() {
+        return detectedJavaVersion;
     }
 
-    synchronized void sourceRelease(SourceRelease detected) {
-        this.sourceRelease = java.util.Objects.requireNonNull(detected);
+    synchronized void detectedJavaVersion(SourceRelease detected) {
+        this.detectedJavaVersion = java.util.Objects.requireNonNull(detected);
     }
 
     public synchronized UpgradeState state() {
         return state;
     }
 
-    /** The Java release asked for; null until the conversion is started. */
-    public synchronized Integer targetRelease() {
-        return targetRelease;
+    /** The Java version the conversion starts from, as chosen when it was started; null until then. */
+    public synchronized Integer sourceJavaVersion() {
+        return sourceJavaVersion;
+    }
+
+    /** The Java version the conversion ends at; null until the conversion is started. */
+    public synchronized Integer targetJavaVersion() {
+        return targetJavaVersion;
     }
 
     /** Why the conversion failed; null unless the state is FAILED. */
@@ -95,10 +106,33 @@ public final class UpgradeJob {
         return finishedAt;
     }
 
+    /**
+     * What the rules changed and why (which step and rule), the context the before/after diff
+     * cannot show; kept also when the conversion failed. Which files changed comes from the diff,
+     * which steps ran from {@link UpgradePlanner#plan}.
+     */
+    public synchronized java.util.List<UpgradeNote> appliedNotes() {
+        return appliedNotes;
+    }
+
+    /**
+     * What a developer must check by hand, such as warnings and files that could not be read; these
+     * leave no trace in the diff. Kept also when the conversion failed.
+     */
+    public synchronized java.util.List<UpgradeNote> manualReviewNotes() {
+        return manualReviewNotes;
+    }
+
+    synchronized void record(java.util.List<UpgradeNote> applied, java.util.List<UpgradeNote> manualReview) {
+        appliedNotes = java.util.List.copyOf(applied);
+        manualReviewNotes = java.util.List.copyOf(manualReview);
+    }
+
     /** NONE → RUNNING. A job is converted once; a new conversion needs a new job. */
-    public synchronized void start(int targetRelease) {
+    public synchronized void start(int sourceJavaVersion, int targetJavaVersion) {
         requireState(UpgradeState.NONE, "başlatılamaz");
-        this.targetRelease = targetRelease;
+        this.sourceJavaVersion = sourceJavaVersion;
+        this.targetJavaVersion = targetJavaVersion;
         state = UpgradeState.RUNNING;
     }
 

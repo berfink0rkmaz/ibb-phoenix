@@ -18,13 +18,15 @@ class UpgradeJobTest {
     void goesFromNoneThroughRunningToReady() {
         UpgradeJob job = new UpgradeJob("id", "demo.zip", null, Path.of("/work/upgrade-id"), clock);
         assertEquals(UpgradeState.NONE, job.state());
-        assertNull(job.targetRelease());
+        assertNull(job.sourceJavaVersion());
+        assertNull(job.targetJavaVersion());
         assertEquals(Path.of("/work/upgrade-id/before"), job.beforeDirectory());
         assertEquals(Path.of("/work/upgrade-id/after"), job.afterDirectory());
 
-        job.start(21);
+        job.start(8, 21);
         assertEquals(UpgradeState.RUNNING, job.state());
-        assertEquals(21, job.targetRelease());
+        assertEquals(8, job.sourceJavaVersion());
+        assertEquals(21, job.targetJavaVersion());
         assertNull(job.finishedAt());
 
         job.succeed();
@@ -35,7 +37,7 @@ class UpgradeJobTest {
     @Test
     void keepsTheErrorOfAFailedConversion() {
         UpgradeJob job = new UpgradeJob("id", "demo.zip", "recovery-1", Path.of("/w"), clock);
-        job.start(8);
+        job.start(11, 8);
         job.fail("Maven derlemesi başarısız");
 
         assertEquals(UpgradeState.FAILED, job.state());
@@ -49,8 +51,8 @@ class UpgradeJobTest {
         assertThrows(IllegalStateException.class, job::succeed);
         assertThrows(IllegalStateException.class, () -> job.fail("x"));
 
-        job.start(17);
-        assertThrows(IllegalStateException.class, () -> job.start(21), "a job is converted only once");
+        job.start(8, 17);
+        assertThrows(IllegalStateException.class, () -> job.start(8, 21), "a job is converted only once");
         job.succeed();
         assertThrows(IllegalStateException.class, () -> job.fail("x"));
     }

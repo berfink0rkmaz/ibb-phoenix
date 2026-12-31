@@ -90,7 +90,7 @@ public class UpgradeJobStore implements DisposableBean {
         try {
             copyProject(projectRoot, job.beforeDirectory());
             copyProject(projectRoot, job.afterDirectory());
-            job.sourceRelease(SourceReleaseDetector.detect(job.beforeDirectory()));
+            job.detectedJavaVersion(SourceReleaseDetector.detect(job.beforeDirectory()));
         } catch (IOException | RuntimeException copyFailed) {
             deleteRecursively(workDirectory);
             throw copyFailed;
@@ -114,7 +114,7 @@ public class UpgradeJobStore implements DisposableBean {
         try {
             ProjectArchiveImporter.extract(zipFile, job.beforeDirectory());
             copyProject(job.beforeDirectory(), job.afterDirectory());
-            job.sourceRelease(SourceReleaseDetector.detect(job.beforeDirectory()));
+            job.detectedJavaVersion(SourceReleaseDetector.detect(job.beforeDirectory()));
         } catch (IOException | RuntimeException importFailed) {
             deleteRecursively(workDirectory);
             throw importFailed;
